@@ -1,0 +1,6 @@
+{
+  "appId": "com.flowmedia.app",
+  "appName": "FlowMedia",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
