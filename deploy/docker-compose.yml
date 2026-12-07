@@ -1,0 +1,53 @@
+# FlowMedia online: app server + HTTPS (Caddy) + TURN (coturn)
+# Usage:  cp .env.example .env  (edit it)  then:  docker compose up -d --build
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      FLOW_API_KEY: ${FLOW_API_KEY}
+      TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      TURN_SECRET: ${TURN_SECRET}
+      ALLOW_ORIGIN: ${ALLOW_ORIGIN:-*}
+      TRUST_PROXY: "1"
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  coturn:
+    image: coturn/coturn:latest
+    restart: unless-stopped
+    network_mode: host      # TURN needs many UDP ports; host networking is the simplest
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--listening-port=3478"
+      - "--fingerprint"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SECRET}"
+      - "--realm=${DOMAIN}"
+      - "--external-ip=${PUBLIC_IP}"
+      - "--min-port=49152"
+      - "--max-port=49252"
+      - "--no-cli"
+      - "--no-tls"
+      - "--no-dtls"
+
+volumes:
+  caddy_data:
+  caddy_config:
