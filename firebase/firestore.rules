@@ -1,0 +1,210 @@
+rules_version = '2';
+// FlowMedia security rules. Deploy with:  firebase deploy --only firestore:rules,firestore:indexes
+// NOTE: written carefully but not run against the emulator by the author - test them in the Rules Playground / emulator.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isSelf(uid) { return signed() && request.auth.uid == uid; }
+    function only(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function acc(id) { return get(/databases/$(database)/documents/accounts/$(id)).data; }
+    function isAdminOf(id) { return signed() && me() in acc(id).admins; }
+    function isMemberOf(id) { return signed() && me() in acc(id).memberUids; }
+    function counterOk(path) {   // +1 only together with creating the "my like/follow" record, -1 only together with deleting it
+      return (request.resource.data.likes == resource.data.likes + 1 && !exists(path) && existsAfter(path))
+          || (request.resource.data.likes == resource.data.likes - 1 && exists(path) && !existsAfter(path));
+    }
+
+    // ---------- usernames (unique, case-insensitive) ----------
+    match /usernames/{name} {
+      allow get: if signed();
+      allow list: if false;
+      allow create: if signed() && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me();
+      allow update, delete: if false;
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow read: if signed();
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name', 'nameLower', 'bio', 'pic', 'created'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 24
+        && request.resource.data.nameLower == request.resource.data.name.lower()
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.nameLower)).data.uid == me()
+        && request.resource.data.bio.size() <= 160 && request.resource.data.pic.size() <= 60000;
+      allow update: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name', 'nameLower', 'bio', 'pic', 'created'])
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.nameLower == resource.data.nameLower
+        && request.resource.data.created == resource.data.created
+        && request.resource.data.bio.size() <= 160 && request.resource.data.pic.size() <= 60000;
+      allow delete: if false;
+
+      match /following/{target} {
+        allow read: if signed();
+        allow create, update: if isSelf(uid) && request.resource.data.keys().hasOnly(['name', 'ts']);
+        allow delete: if isSelf(uid);
+      }
+      match /followers/{follower} {
+        allow read: if signed();
+        allow create, update: if isSelf(follower) && request.resource.data.keys().hasOnly(['name', 'ts']);
+        allow delete: if isSelf(follower);
+      }
+      match /likes/{k} {
+        allow read, write: if isSelf(uid);
+      }
+      match /pafollow/{aid} {
+        allow read, write: if isSelf(uid);
+      }
+      match /prefs/{d} {   // what this person likes (interests + learned weights); private
+        allow read, delete: if isSelf(uid);
+        allow create, update: if isSelf(uid) && request.resource.data.keys().hasOnly(['pref', 'ts'])
+          && request.resource.data.pref.keys().hasOnly(['done', 'ints', 'cats', 'auth', 'tags', 'ts'])
+          && request.resource.data.pref.ints.size() <= 30;
+      }
+    }
+
+    // ---------- posts ----------
+    function postOk(d) {
+      return d.keys().hasOnly(['uid', 'by', 'author', 'pa', 'type', 'txt', 'title', 'price', 'link', 'cta', 'src', 'emoji', 'cat', 'g', 'ts', 'likes', 'cm'])
+        && d.uid == me()
+        && d.type in ['text', 'photo', 'video', 'ad', 'product']
+        && d.txt is string && d.txt.size() <= 2000
+        && d.title is string && d.title.size() <= 200
+        && d.likes == 0 && d.cm.size() == 0
+        && (d.pa == null ? d.by == userDoc().name : (isMemberOf(string(d.pa)) && (acc(string(d.pa)).set.post == 'all' || isAdminOf(string(d.pa)))));
+    }
+    match /posts/{id} {
+      allow read: if signed();
+      allow create: if signed() && postOk(request.resource.data);
+      allow update: if signed() && (
+          (only(['likes']) && counterOk(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$('p_' + id)))
+       || (only(['cm']) && request.resource.data.cm.size() == resource.data.cm.size() + 1
+           && request.resource.data.cm[request.resource.data.cm.size() - 1].u == me()
+           && request.resource.data.cm[request.resource.data.cm.size() - 1].txt.size() <= 500));
+      allow delete: if signed() && (resource.data.uid == me() || (resource.data.pa != null && isAdminOf(string(resource.data.pa))));
+    }
+
+    // ---------- shorts ----------
+    match /shorts/{id} {
+      allow read: if signed();
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['uid', 'by', 'txt', 'ot', 'fx', 'music', 'src', 'cover', 'vid', 'g', 'ts', 'likes', 'cm', 'cat', 'fid'])
+        && request.resource.data.uid == me() && request.resource.data.by == userDoc().name
+        && request.resource.data.txt.size() <= 500 && request.resource.data.cover.size() <= 120000
+        && request.resource.data.likes == 0;
+      allow update: if signed() && only(['likes']) && counterOk(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$('s_' + id));
+      allow delete: if signed() && resource.data.uid == me();
+    }
+
+    // ---------- creator videos ----------
+    match /videos/{id} {
+      allow read: if signed();
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['uid', 'by', 'title', 'desc', 'cat', 'prem', 'src', 'img', 'g', 'type', 'views', 'ts', 'fid'])
+        && request.resource.data.uid == me() && request.resource.data.by == userDoc().name
+        && request.resource.data.title.size() <= 200;
+      allow update: if false;
+      allow delete: if signed() && resource.data.uid == me();
+    }
+
+    // ---------- public accounts ----------
+    function folOk(id) {
+      let pf = /databases/$(database)/documents/users/$(request.auth.uid)/pafollow/$(id);
+      return (request.resource.data.fol == resource.data.fol + 1 && !exists(pf) && existsAfter(pf))
+          || (request.resource.data.fol == resource.data.fol - 1 && exists(pf) && !existsAfter(pf));
+    }
+    function selfJoin(id) {
+      return me() in request.resource.data.memberUids && !(me() in resource.data.memberUids)
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.resource.data.members.size() == resource.data.members.size() + 1
+          && exists(/databases/$(database)/documents/accounts/$(id)/joiners/$(me()));
+    }
+    function selfLeave() {
+      return me() in resource.data.memberUids && !(me() in request.resource.data.memberUids)
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+          && request.resource.data.memberUids.size() >= 3 && resource.data.ownerUid != me();
+    }
+    match /accounts/{id} {
+      allow read: if signed();
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['name', 'handle', 'desc', 'cat', 'rules', 'created', 'fol', 'set', 'ownerUid', 'memberUids', 'admins', 'members'])
+        && request.resource.data.ownerUid == me()
+        && me() in request.resource.data.memberUids && me() in request.resource.data.admins
+        && request.resource.data.memberUids.size() >= 3 && request.resource.data.memberUids.size() <= 200
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 40
+        && request.resource.data.fol == 0;
+      allow update: if signed() && (
+          (me() in resource.data.admins
+            && only(['name', 'desc', 'cat', 'rules', 'set', 'members', 'memberUids', 'admins'])
+            && request.resource.data.memberUids.size() >= 3
+            && request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+            && request.resource.data.admins.hasAll([resource.data.ownerUid]))
+       || (only(['fol']) && folOk(id))
+       || (only(['memberUids', 'members']) && selfJoin(id))
+       || (only(['memberUids', 'members', 'admins']) && selfLeave()));
+      allow delete: if signed() && resource.data.ownerUid == me();
+
+      match /chat/{mid} {
+        allow read: if isMemberOf(id);
+        allow create: if isMemberOf(id)
+          && request.resource.data.keys().hasOnly(['u', 'by', 'txt', 'ts', 'pin'])
+          && request.resource.data.u == me() && request.resource.data.by == userDoc().name
+          && request.resource.data.txt.size() <= 1000 && request.resource.data.pin == false
+          && (acc(id).set.chat == 'open' || isAdminOf(id));
+        allow update: if isAdminOf(id) && only(['pin']);
+        allow delete: if isAdminOf(id) || (signed() && resource.data.u == me());
+      }
+      match /private/{d} {
+        allow read, write: if isAdminOf(id);
+      }
+      match /joiners/{u} {
+        allow read: if isSelf(u) || isAdminOf(id);
+        allow create: if isSelf(u) && request.resource.data.keys().hasOnly(['code'])
+          && exists(/databases/$(database)/documents/invites/$(request.resource.data.code))
+          && get(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.accountId == id;
+        allow delete: if isSelf(u) || isAdminOf(id);
+      }
+    }
+    match /invites/{code} {
+      allow get: if signed();
+      allow list: if false;
+      allow create: if signed() && isAdminOf(request.resource.data.accountId);
+      allow delete: if signed() && isAdminOf(resource.data.accountId);
+    }
+
+    // ---------- live announcements ----------
+    match /lives/{room} {
+      allow read: if signed();
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['hostUid', 'host', 'title', 'gift', 'n', 'gn', 'hid', 'active', 'ts'])
+        && request.resource.data.hostUid == me() && request.resource.data.host == userDoc().name
+        && request.resource.data.title.size() <= 100;
+      allow update: if signed() && resource.data.hostUid == me() && only(['ts', 'n', 'gn']);
+      allow delete: if signed() && resource.data.hostUid == me();
+    }
+
+    // ---------- private messages ----------
+    match /dms/{cid} {
+      allow get, list: if signed() && me() in resource.data.uids;
+      allow create: if signed() && request.resource.data.uids.size() == 2 && me() in request.resource.data.uids
+        && cid == request.resource.data.uids[0] + '_' + request.resource.data.uids[1];
+      allow update: if signed() && me() in resource.data.uids && request.resource.data.uids == resource.data.uids;
+      allow delete: if false;
+      match /messages/{m} {
+        allow read: if signed() && me() in get(/databases/$(database)/documents/dms/$(cid)).data.uids;
+        allow create: if signed() && me() in get(/databases/$(database)/documents/dms/$(cid)).data.uids
+          && request.resource.data.keys().hasOnly(['from', 'txt', 'ts'])
+          && request.resource.data.from == me() && request.resource.data.txt.size() <= 2000;
+        allow update, delete: if false;
+      }
+    }
+
+    // everything else is closed
+    match /{document=**} { allow read, write: if false; }
+  }
+}
