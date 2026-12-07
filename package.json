@@ -1,0 +1,6 @@
+{
+  "name": "flowmedia",
+  "private": true,
+  "description": "FlowMedia - videos, shorts, live, public accounts (web app + Python server + Firebase)",
+  "scripts": { "test": "node tests/run_all.js", "start": "python3 server.py" }
+}
