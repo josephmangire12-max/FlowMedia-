@@ -13,10 +13,15 @@ window.FLOW_CONFIG = {
     appId: "1:1037898544372:web:c3619b86277bdb141e5aa1",
     measurementId: "G-XXF9DK0B13"
   },
-  scope: "public",
-  firstLimit: 12,
-  fetchLimit: 60,
-  maxApiVideos: 40,
+  scope: "public",              // "public" = all public videos
+  firstLimit: 24,               // first request is small so videos appear fast
+  fetchLimit: 500,              // then as many as possible load quietly in the background
+
+  // The API library is shown IN FULL while the app is small. Only after the community has
+  // `startReducingAfter` videos+shorts does each extra community video hide `reducePerCommunityVideo`
+  // library videos (never fewer than `minApiVideos`).
+  maxApiVideos: 1000,
+  startReducingAfter: 200,
   reducePerCommunityVideo: 2,
-  minApiVideos: 5
+  minApiVideos: 20
 };
