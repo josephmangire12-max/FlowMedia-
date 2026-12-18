@@ -24,6 +24,8 @@ Service → **Variables → New Variable**:
 | `RATE_UPLOAD` | upakiaji kwa saa kwa kila mtu, mfano `20` | hapana |
 | `ALLOW_ORIGIN` | `*` (chaguo-msingi) au anwani ya app yako | hapana |
 | `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | seva ya TURN ya mtoa huduma wa nje (angalia chini) | hapana |
+| `FLOW_AI_SEARCH_URL` | anwani ya AI/utafutaji wa API ya Hifadhi (utafutaji wa AI unawaka ukiiweka) | hapana |
+| `FLOW_AI_SEARCH_METHOD`, `_PARAM`, `_BODY`, `RATE_SEARCH` | jinsi ya kuiita (GET au POST), jina la parameta, kiolezo cha JSON, kikomo cha utafutaji kwa dakika | hapana |
 
 `PORT` na `TRUST_PROXY` huwekwa kiotomatiki (Railway inaweka `PORT`; seva inajua iko nyuma ya proxy ya Railway).
 **Usiweke** ufunguo wa API kwenye `config.js` wala kwenye GitHub.
@@ -53,8 +55,12 @@ Kwenye `apk/config.apk.js` weka `serverUrl: "https://ANWANI"`, kisha fuata `apk/
 - **Video ya kawaida** (Creator Studio) → `FM-V__...` na inakwenda Home.
 - **Video ndani ya post** → `FM-P__...` (huhifadhiwa tu, haionekani kwenye orodha za Home/Shorts).
 - Video za maktaba (zisizo na `FM-`) zinaendelea kuonekana Home na hupangwa kwenye kategoria kwa jina lake.
-- Short ina kikomo cha **dakika 5**.
+- Short ina kikomo cha **dakika 7** (faili hadi MB 500).
 - Upakiaji: kivinjari kinaomba kibali kutoka kwa seva yako → kinapakia faili **moja kwa moja** kwenye hifadhi ya API (ufunguo hauonekani) → seva inathibitisha. Ikiwa hifadhi inazuia kivinjari (CORS), faili linapita kwenye seva yako.
+
+## Maktaba ya video na utafutaji wa AI
+- **Video nyingi iwezekanavyo:** app inavuta hadi video 500 kutoka API na kuzionyesha **zote** wakati jamii bado ni ndogo. Inaanza kupunguza tu ukifika `startReducingAfter` (chaguo-msingi 200 video+shorts za watu); kila video ya ziada ya jamii inaficha 2 za maktaba, kamwe chini ya `minApiVideos` (20). Mipangilio iko kwenye `config.js`.
+- **Utafutaji wa AI:** hati ya Hifadhi niliyopewa inaeleza upakiaji tu; sikuona endpoint ya AI/utafutaji. Kiunganishi kipo lakini **kimezimwa** hadi uweke `FLOW_AI_SEARCH_URL`. Nitumie maelezo ya endpoint hiyo (URL, njia, mfano wa ombi na jibu) nikiboreshe.
 
 ## Vikomo na tahadhari
 - **Railway haina UDP**, kwa hiyo huwezi kuendesha seva ya TURN (coturn) hapo. Live kati ya mitandao tofauti inaweza kushindwa kwa baadhi ya watu. Suluhisho: tumia mtoa huduma wa TURN (mfano Metered, Cloudflare, Twilio) na uweke `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`.

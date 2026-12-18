@@ -21,9 +21,16 @@ python3 server.py           # Windows: python server.py   (or double-click start
 Without Firebase set up the app still works in **offline demo** mode. To save data online follow `firebase/FIREBASE_SETUP.md`.
 
 ## What it does
-- **Shorts** (up to 5 min), normal **videos**, **live** (gift lives, guests on stage), **public accounts**, shop & ads.
+- **Shorts** (up to **7 minutes**), normal **videos**, **live** (gift lives, guests on stage), **public accounts**, shop & ads.
 - **Videos are stored through the videos API** (shorts and normal videos in their own sections); the secret key stays on the server.
 - **Interests like TikTok:** first-run "What would you like to watch?" (pick 3+ of 27 categories). Every upload is **filed into a category automatically** (English + Swahili keywords) and the feed **learns** from what you watch, like and follow, so you get more of it.
+
+- **Black by default** (Light/Auto are in Settings).
+- **Library first:** the app pulls as many videos as the API gives (up to 500 per load) and shows them ALL while the app is small. Only after the community has `startReducingAfter` (200) videos+shorts does it start hiding library videos (never below `minApiVideos`).
+- **Search:** category-aware (searching "football" finds Swahili "mpira" videos), plus an optional **AI / web search** button (see below).
+
+## AI / web search
+The Hifadhi document I was given only describes uploading, so I could not find the AI endpoint. `server.py` has a connector that stays OFF until you set `FLOW_AI_SEARCH_URL` (GET with `?q=&limit=`, or POST with `FLOW_AI_SEARCH_METHOD=POST` and a `FLOW_AI_SEARCH_BODY` template). Results (videos from the API and links from the web) are shown under "AI results". Send me the endpoint's documentation and I will match it exactly.
 
 ## Deploy path: GitHub -> Railway
 `GITHUB.md` (push) -> `RAILWAY.md` (deploy) -> `firebase/FIREBASE_SETUP.md` (data) -> `apk/BUILD_APK.md` (Android).

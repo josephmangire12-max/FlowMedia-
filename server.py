@@ -16,6 +16,7 @@ Environment variables (all optional):
   ALLOW_ORIGIN  CORS origin for the APK/web clients (default *)
   TRUST_PROXY=1 read the visitor IP from X-Forwarded-For (use behind Caddy/nginx)
   RATE_API, RATE_SEND   requests per minute per IP (default 60 / 900)
+  FLOW_AI_SEARCH_URL (+ _METHOD GET|POST, _PARAM, _BODY, RATE_SEARCH)  AI / web search endpoint of the Hifadhi API
   UPLOAD_MAX_MB (default 500), RATE_UPLOAD (uploads per hour per IP, default 20), FLOW_API_ROOT
   TURN_USERNAME / TURN_CREDENTIAL   static credentials from a hosted TURN provider (instead of TURN_SECRET)
 """
@@ -63,6 +64,13 @@ _u = urllib.parse.urlsplit(API_BASE)
 API_ROOT = os.environ.get("FLOW_API_ROOT") or ((_u.scheme + "://" + _u.netloc) if _u.netloc else "")
 UPLOAD_MAX = int(float(os.environ.get("UPLOAD_MAX_MB", "500")) * 1048576)   # biggest video accepted
 RATE_UPLOAD = int(os.environ.get("RATE_UPLOAD", "20"))                       # uploads per hour per visitor IP
+# AI / web search (optional). The Hifadhi document I was given does not describe this endpoint, so it is configurable:
+AI_URL = os.environ.get("FLOW_AI_SEARCH_URL", "")
+AI_METHOD = os.environ.get("FLOW_AI_SEARCH_METHOD", "GET").upper()
+AI_PARAM = os.environ.get("FLOW_AI_SEARCH_PARAM", "q")
+AI_BODY = os.environ.get("FLOW_AI_SEARCH_BODY", '{"query": "{q}", "limit": {limit}}')
+RATE_SEARCH = int(os.environ.get("RATE_SEARCH", "30"))
+SEARCH_CACHE = {}
 UPLOADS = {}  # relay token -> {url, headers, mime, exp}   (only URLs that the API itself handed out)
 CACHE = {}  # query -> (timestamp, body)
 HITS = {}  # (ip, bucket) -> [timestamps]
@@ -120,6 +128,47 @@ def api_post(url, payload):
             return e.code, json.loads(raw)
         except Exception:
             return e.code, {"error": raw[:200].decode("utf-8", "replace")}
+
+
+def _first(d, *keys):
+    for k in keys:
+        v = d.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
+def _http(u):
+    return u if u.lower().startswith(("http://", "https://")) else ""
+
+
+def normalize_search(d):
+    """Turns whatever the AI endpoint returns into {results:[{type,title,url,thumbnail,snippet,source,id}], answer}."""
+    items = d if isinstance(d, list) else next((d[k] for k in ("results", "videos", "items", "data", "hits", "matches") if isinstance(d.get(k), list)), [])
+    out = []
+    for it in items[:50]:
+        if not isinstance(it, dict):
+            continue
+        stream = _http(_first(it, "stream_url", "video_url"))
+        url = stream or _http(_first(it, "url", "link", "source_url", "page_url"))
+        if not url:                      # drops javascript:, data:, empty ...
+            continue
+        out.append({"type": "video" if stream else "web", "title": (_first(it, "title", "name", "headline") or url)[:200], "url": url,
+                    "thumbnail": _http(_first(it, "thumbnail_url", "thumbnail", "image", "image_url")), "snippet": _first(it, "snippet", "description", "summary", "text")[:300],
+                    "source": _first(it, "source", "domain") or urllib.parse.urlsplit(url).netloc, "id": str(it.get("id", ""))})
+    answer = _first(d, "answer", "summary", "response", "text") if isinstance(d, dict) else ""
+    return {"configured": True, "results": out, "answer": answer[:1500]}
+
+
+def ai_search(q, limit):
+    hdr = {"x-api-key": API_KEY, "Accept": "application/json", "User-Agent": UA}
+    if AI_METHOD == "POST":
+        body = AI_BODY.replace("{q}", json.dumps(q)[1:-1]).replace("{limit}", str(limit)).encode()
+        req = urllib.request.Request(AI_URL, data=body, method="POST", headers={**hdr, "Content-Type": "application/json"})
+    else:
+        req = urllib.request.Request(AI_URL + ("&" if "?" in AI_URL else "?") + urllib.parse.urlencode({AI_PARAM: q, "limit": limit}), headers=hdr)
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.loads(r.read())
 
 
 def ice_servers():
@@ -292,11 +341,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.live_rooms()
         if u.path == "/live/poll":
             return self.live_poll(u.query)
+        if u.path == "/api/search":
+            return self.search(u.query)
         if u.path == "/api/videos":
             return self.api(u.query)
         if u.path == "/config.js":
             return self.config()
         return super().do_GET()
+
+    def search(self, query):
+        if not AI_URL:
+            return self.send_json(200, {"configured": False, "results": []})
+        if limited(self.ip(), "search", RATE_SEARCH):
+            return self.send_json(429, {"error": "too many searches, wait a moment"})
+        p = urllib.parse.parse_qs(query)
+        q = (p.get("q", [""])[0] or "").strip()[:200]
+        try:
+            limit = max(1, min(50, int(p.get("limit", ["20"])[0])))
+        except ValueError:
+            limit = 20
+        if not q:
+            return self.send_json(400, {"error": "type something to search"})
+        hit = SEARCH_CACHE.get((q.lower(), limit))
+        if hit and time.time() - hit[0] < 60:
+            return self.send_json(200, hit[1], "HIT")
+        try:
+            res = normalize_search(ai_search(q, limit))
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {"error": "AI search answered HTTP %d" % e.code})
+        except Exception as e:
+            sys.stderr.write("  AI search failed: %s\n" % e)
+            return self.send_json(502, {"error": "AI search is not reachable right now"})
+        if len(SEARCH_CACHE) > 300:
+            SEARCH_CACHE.clear()
+        SEARCH_CACHE[(q.lower(), limit)] = (time.time(), res)
+        self.send_json(200, res, "MISS")
 
     def live_rooms(self):
         now = time.time()
@@ -326,6 +405,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             txt = "window.FLOW_CONFIG = {};"
         txt = re.sub(r'(apiKey\s*:\s*")hf_[^"]*(")', r"\1\2", txt)  # never send the videos-API key to the browser
         txt += "\nwindow.FLOW_CONFIG.proxyOnly = true;\n"
+        if AI_URL:
+            txt += "window.FLOW_CONFIG.aiSearch = true;\n"
         b = txt.encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/javascript; charset=utf-8")

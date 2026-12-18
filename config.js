@@ -17,12 +17,15 @@ window.FLOW_CONFIG = {
   },
 
   scope: "public",              // "public" = all public videos
-  firstLimit: 12,               // first request is small so videos appear fast
-  fetchLimit: 60,               // then the rest loads quietly in the background
+  firstLimit: 24,               // first request is small so videos appear fast
   timeoutMs: 30000,             // direct (no server.py) request timeout per attempt
+  fetchLimit: 500,              // then as many as possible load quietly in the background
 
-  // Automatic reduction of API videos as the community grows:
-  maxApiVideos: 40,
+  // The API library is shown IN FULL while the app is small. Only after the community has
+  // `startReducingAfter` videos+shorts does each extra community video hide `reducePerCommunityVideo`
+  // library videos (never fewer than `minApiVideos`).
+  maxApiVideos: 1000,
+  startReducingAfter: 200,
   reducePerCommunityVideo: 2,
-  minApiVideos: 5
+  minApiVideos: 20
 };
