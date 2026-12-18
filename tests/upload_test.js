@@ -21,7 +21,7 @@ function server(state = {}) {
     return J({}, 404);
   };
 }
-const CFG = { proxyOnly: true, serverUrl: 'http://srv', firstLimit: 5, fetchLimit: 5, maxApiVideos: 10, minApiVideos: 3, reducePerCommunityVideo: 2 };
+const CFG = { proxyOnly: true, serverUrl: 'http://srv', firstLimit: 5, fetchLimit: 5, maxApiVideos: 10, startReducingAfter: 0, minApiVideos: 3, reducePerCommunityVideo: 2 };
 const boot = (state, opts) => { const c = makeCtx(CFG, server(state), opts); run(c, "S.pref={done:true,ints:[],cats:{},auth:{},tags:{},seen:{},ts:Date.now()}"); return c };
 (async () => {
   // ---------- names (where a video is filed) ----------
@@ -30,7 +30,7 @@ const boot = (state, opts) => { const c = makeCtx(CFG, server(state), opts); run
   ok('name is cleaned (no "__", slashes, newlines)', run(c0, "mkName('V','nope','Ali__ce','A/B__C\\nD','mp4')") === 'FM-V__general__Ali_ce__A B_C D.mp4');
   ok('name can be read back', JSON.stringify(run(c0, "parseName('FM-S__comedy__Ali_ce__A B_C.mp4')")) === '{"k":"S","cat":"comedy","author":"Ali_ce","text":"A B_C"}' && run(c0, "parseName('Normal video.mp4')") === null);
   ok('uploads are OFF without the server (no key in the browser)', run(c0, "UP_ON") === false);
-  ok('short limit is 5 minutes', run(c0, "SHORT_MAX") === 300 && require('fs').readFileSync(process.env.APP_JS, 'utf8').includes('Shorts can be up to 5 minutes'));
+  ok('short limit is 7 minutes', run(c0, "SHORT_MAX") === 420 && require('fs').readFileSync(process.env.APP_JS, 'utf8').includes('Shorts can be up to 7 minutes'));
   // ---------- listing: shorts and normal videos each in their own place ----------
   const st = {}, c = boot(st); await wait(150);
   const R = s => run(c, s);

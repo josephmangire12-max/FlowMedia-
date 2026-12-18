@@ -1,5 +1,5 @@
-"""Server tests: upload through the videos API (prepare -> PUT -> complete), relay fallback, SSRF guard, limits.
-Run:  python -m unittest discover -s tests -p "test_*.py"   (no packages needed)"""
+"""Server tests: upload through the videos API (prepare -> PUT -> complete), relay fallback, SSRF guard, limits,
+and the optional AI/web search connector.   Run:  python -m unittest discover -s tests -p "test_*.py"   (no packages needed)"""
 import http.client, http.server, json, os, socket, subprocess, sys, threading, time, unittest, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -15,8 +15,8 @@ def free_port():
 
 
 class MockApi(http.server.BaseHTTPRequestHandler):
-    """Behaves like the videos API: GET videos, POST files, PUT storage, POST complete."""
-    seen = []          # (method, path, headers, body)
+    """Behaves like the videos API: GET videos, POST files, PUT storage, POST complete, plus an AI search endpoint."""
+    seen = []          # (method, path, lower-cased headers, body)
     port = 0
 
     def log_message(self, *a):
@@ -41,6 +41,11 @@ class MockApi(http.server.BaseHTTPRequestHandler):
         MockApi.seen.append(("GET", self.path, self._h(), b""))
         if self.headers.get("x-api-key") != KEY:
             return self._send(401, {"error": "bad key"})
+        if self.path.startswith("/ai/search"):
+            return self._send(200, {"answer": "Here is what I found", "results": [
+                {"id": 7, "title": "Football highlights", "stream_url": "https://cdn/x.mp4", "thumbnail_url": "https://cdn/x.jpg"},
+                {"title": "Match report", "url": "https://news.example.com/a", "snippet": "A long report", "source": "News Example"},
+                {"title": "evil", "url": "javascript:alert(1)"}, {"title": "no url"}]})
         vids = [{"id": "l1", "name": "Football_Edits_Tutorial(0).mp4", "stream_url": "https://cdn/l1.mp4", "thumbnail_url": "", "size_bytes": 1},
                 {"id": "s1", "name": "FM-S__comedy__Alice__prank time.mp4", "stream_url": "https://cdn/s1.mp4", "thumbnail_url": "", "size_bytes": 1}]
         self._send(200, {"videos": vids})
@@ -50,6 +55,9 @@ class MockApi(http.server.BaseHTTPRequestHandler):
         MockApi.seen.append(("POST", self.path, self._h(), body))
         if self.headers.get("x-api-key") != KEY:
             return self._send(401, {"error": "bad key"})
+        if self.path == "/ai/post-search":
+            d = json.loads(body)
+            return self._send(200, {"data": [{"name": "Echo: " + d["query"] + " x" + str(d["limit"]), "link": "https://web.example.com/p"}]})
         if self.path == "/api/public/v1/files":
             d = json.loads(body)
             if "refuse" in d["name"]:
@@ -66,7 +74,11 @@ class MockApi(http.server.BaseHTTPRequestHandler):
         self._send(200, {"ok": True})
 
 
-class T(unittest.TestCase):
+class Base(unittest.TestCase):
+    @classmethod
+    def extra_env(cls):
+        return {}
+
     @classmethod
     def setUpClass(cls):
         MockApi.port = free_port()
@@ -75,6 +87,7 @@ class T(unittest.TestCase):
         cls.port = free_port()
         env = {**os.environ, "PORT": str(cls.port), "FLOW_API_KEY": KEY, "FLOW_API_BASE": "http://127.0.0.1:%d/api/public/v1/videos" % MockApi.port,
                "UPLOAD_MAX_MB": "1", "RATE_UPLOAD": "30", "TURN_URLS": "turn:t.example.com:3478", "TURN_USERNAME": "u1", "TURN_CREDENTIAL": "c1"}
+        env.update(cls.extra_env())
         env.pop("TURN_SECRET", None)
         cls.proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "server.py")], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
@@ -106,6 +119,8 @@ class T(unittest.TestCase):
     def prepare(self, name="FM-S__comedy__Alice__hi.mp4", size=1000, mime="video/mp4"):
         return self.call("POST", "/api/upload/prepare", {"name": name, "size_bytes": size, "mime_type": mime})
 
+
+class T(Base):
     def test_1_prepare_hides_the_key_and_adds_a_relay(self):
         st, j, raw = self.prepare()
         self.assertEqual(st, 200)
@@ -169,9 +184,56 @@ class T(unittest.TestCase):
         self.assertNotIn(KEY.encode(), raw)
         self.assertIn(b"proxyOnly", raw)
 
+    def test_8_search_is_off_until_configured(self):
+        st, j, _ = self.call("GET", "/api/search?q=football")
+        self.assertEqual((st, j["configured"], j["results"]), (200, False, []))
+        self.assertNotIn(b"aiSearch", self.call("GET", "/config.js")[2])
+
     def test_9_upload_rate_limit(self):
         codes = [self.prepare()[0] for _ in range(40)]
         self.assertIn(429, codes)
+
+
+class TAI(Base):
+    """Same server, with the AI search endpoint configured (GET style)."""
+    @classmethod
+    def extra_env(cls):
+        return {"FLOW_AI_SEARCH_URL": "http://127.0.0.1:%d/ai/search" % MockApi.port, "RATE_SEARCH": "5"}
+
+    def test_a_search_returns_videos_and_web_results_safely(self):
+        st, j, raw = self.call("GET", "/api/search?q=football%20today&limit=10")
+        self.assertEqual(st, 200)
+        self.assertEqual([r["type"] for r in j["results"]], ["video", "web"])        # javascript: and URL-less items are dropped
+        self.assertEqual(j["results"][0]["url"], "https://cdn/x.mp4")
+        self.assertEqual(j["results"][1]["source"], "News Example")
+        self.assertEqual(j["answer"], "Here is what I found")
+        seen = [s for s in MockApi.seen if s[1].startswith("/ai/search")][-1]
+        self.assertEqual(seen[2].get("x-api-key"), KEY)                              # key added by the server
+        self.assertIn("q=football+today", seen[1])
+        self.assertNotIn(KEY.encode(), raw)
+
+    def test_b_config_tells_the_app_that_ai_search_exists(self):
+        self.assertIn(b"aiSearch", self.call("GET", "/config.js")[2])
+
+    def test_c_bad_input(self):
+        self.assertEqual(self.call("GET", "/api/search?q=")[0], 400)
+
+    def test_d_rate_limit(self):
+        codes = [self.call("GET", "/api/search?q=n%d" % i)[0] for i in range(12)]
+        self.assertIn(429, codes)
+
+
+class TPostAI(Base):
+    """POST style with a body template and a different response shape."""
+    @classmethod
+    def extra_env(cls):
+        return {"FLOW_AI_SEARCH_URL": "http://127.0.0.1:%d/ai/post-search" % MockApi.port, "FLOW_AI_SEARCH_METHOD": "POST", "FLOW_AI_SEARCH_BODY": '{"query": "{q}", "limit": {limit}}'}
+
+    def test_a_post_template_and_other_response_shape(self):
+        st, j, _ = self.call("GET", "/api/search?q=say%20%22hi%22&limit=3")
+        self.assertEqual(st, 200)
+        self.assertEqual(j["results"][0]["title"], 'Echo: say "hi" x3')             # quotes in the query survive the JSON template
+        self.assertEqual(j["results"][0]["type"], "web")
 
 
 if __name__ == "__main__":

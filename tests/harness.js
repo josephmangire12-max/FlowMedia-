@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm');
 const SRC = fs.readFileSync(process.env.APP_JS, 'utf8');
 function el(tag) {
   const e = { tag, dataset: {}, style: {}, hidden: false, value: '', textContent: '', checked: true, files: [], disabled: false, firstChild: { style: {} }, options: [{ textContent: '' }], readyState: 4, videoWidth: 640, videoHeight: 360,
-    classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, append() {}, remove() {}, querySelector() { return null }, querySelectorAll() { return [] }, addEventListener() {}, insertAdjacentHTML() {},
+    classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, append() {}, remove() {}, querySelector(s) { return String(s).startsWith('.') ? { style: {}, classList: { toggle() {}, add() {}, remove() {} }, textContent: '', hidden: false } : null }, querySelectorAll() { return [] }, addEventListener() {}, insertAdjacentHTML() {},
     play() { return Promise.resolve() }, pause() {}, getBoundingClientRect() { return { left: 0, top: 0, width: 400, height: 800 } }, closest() { return e }, innerHTML: '' };
   if (tag === 'video') Object.defineProperty(e, 'src', { set(v) { e._src = v; setImmediate(() => e.onerror && e.onerror()) }, get() { return e._src } });
   return e;
