@@ -1,6 +1,6 @@
 """Server tests: upload through the videos API (prepare -> PUT -> complete), relay fallback, SSRF guard, limits,
 and the optional AI/web search connector.   Run:  python -m unittest discover -s tests -p "test_*.py"   (no packages needed)"""
-import http.client, http.server, json, os, socket, subprocess, sys, threading, time, unittest, urllib.request
+import http.client, http.server, json, os, shutil, urllib.parse, socket, subprocess, sys, tempfile, threading, time, unittest, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 KEY = "TEST-KEY-123"
@@ -39,6 +39,13 @@ class MockApi(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         MockApi.seen.append(("GET", self.path, self._h(), b""))
+        if self.path.startswith("/files/a.mp4"):
+            data = b"VIDEO-BYTES" * 1000
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if self.headers.get("x-api-key") != KEY:
             return self._send(401, {"error": "bad key"})
         if self.path.startswith("/ai/search"):
@@ -47,7 +54,8 @@ class MockApi(http.server.BaseHTTPRequestHandler):
                 {"title": "Match report", "url": "https://news.example.com/a", "snippet": "A long report", "source": "News Example"},
                 {"title": "evil", "url": "javascript:alert(1)"}, {"title": "no url"}]})
         vids = [{"id": "l1", "name": "Football_Edits_Tutorial(0).mp4", "stream_url": "https://cdn/l1.mp4", "thumbnail_url": "", "size_bytes": 1},
-                {"id": "s1", "name": "FM-S__comedy__Alice__prank time.mp4", "stream_url": "https://cdn/s1.mp4", "thumbnail_url": "", "size_bytes": 1}]
+                {"id": "s1", "name": "FM-S__comedy__Alice__prank time.mp4", "stream_url": "https://cdn/s1.mp4", "thumbnail_url": "", "size_bytes": 1},
+                {"id": "f1", "name": "Local.mp4", "stream_url": "http://127.0.0.1:%d/files/a.mp4" % MockApi.port, "thumbnail_url": "", "size_bytes": 1}]
         self._send(200, {"videos": vids})
 
     def do_POST(self):
@@ -84,11 +92,13 @@ class Base(unittest.TestCase):
         MockApi.port = free_port()
         cls.api = http.server.ThreadingHTTPServer(("127.0.0.1", MockApi.port), MockApi)
         threading.Thread(target=cls.api.serve_forever, daemon=True).start()
+        cls.data = tempfile.mkdtemp()
         cls.port = free_port()
         env = {**os.environ, "PORT": str(cls.port), "FLOW_API_KEY": KEY, "FLOW_API_BASE": "http://127.0.0.1:%d/api/public/v1/videos" % MockApi.port,
-               "UPLOAD_MAX_MB": "1", "RATE_UPLOAD": "30", "TURN_URLS": "turn:t.example.com:3478", "TURN_USERNAME": "u1", "TURN_CREDENTIAL": "c1"}
+               "ALLOW_HTTP_DL": "1", "UPLOAD_MAX_MB": "1", "RATE_UPLOAD": "30", "DATA_DIR": cls.data, "TURN_URLS": "turn:t.example.com:3478", "TURN_USERNAME": "u1", "TURN_CREDENTIAL": "c1"}
         env.update(cls.extra_env())
         env.pop("TURN_SECRET", None)
+        cls.env = env
         cls.proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "server.py")], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
             try:
@@ -100,6 +110,8 @@ class Base(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.proc.terminate()
+        cls.proc.wait(5)
+        shutil.rmtree(cls.data, True)
         cls.api.shutdown()
 
     def call(self, method, path, obj=None, raw=None, headers=None):
@@ -176,7 +188,7 @@ class T(Base):
     def test_7_listing_passthrough_ice_and_config_never_leak_the_key(self):
         st, j, _ = self.call("GET", "/api/videos?scope=public&limit=5")
         self.assertEqual(st, 200)
-        self.assertEqual(len(j["videos"]), 2)
+        self.assertEqual(len(j["videos"]), 3)
         st, j, _ = self.call("GET", "/live/ice")
         turn = [s for s in j["iceServers"] if "username" in s][0]
         self.assertEqual((turn["username"], turn["credential"]), ("u1", "c1"))      # hosted TURN provider credentials
@@ -188,6 +200,63 @@ class T(Base):
         st, j, _ = self.call("GET", "/api/search?q=football")
         self.assertEqual((st, j["configured"], j["results"]), (200, False, []))
         self.assertNotIn(b"aiSearch", self.call("GET", "/config.js")[2])
+
+    def test_8a_weak_network_chunked_upload_resumes(self):
+        _, pr, _ = self.prepare()
+        tok = pr["relay_url"].split("/")[-1]
+        data = os.urandom(250000)
+        self.assertEqual(self.call("GET", "/api/upload/status/" + tok)[1]["received"], 0)
+        self.assertEqual(self.call("POST", "/api/upload/chunk/%s?offset=0" % tok, raw=data[:100000])[1]["received"], 100000)
+        st, j, _ = self.call("POST", "/api/upload/chunk/%s?offset=0" % tok, raw=data[:100000])       # a retry after a timeout
+        self.assertEqual((st, j["received"]), (409, 100000))                                          # server says where it is
+        self.assertEqual(self.call("GET", "/api/upload/status/" + tok)[1]["received"], 100000)       # ...and a new session can resume
+        self.assertEqual(self.call("POST", "/api/upload/chunk/%s?offset=100000" % tok, raw=data[100000:])[1]["received"], 250000)
+        st, j, _ = self.call("POST", "/api/upload/finish/" + tok)
+        self.assertEqual((st, j["size"]), (200, 250000))
+        puts = [s for s in MockApi.seen if s[0] == "PUT" and s[1] == "/store/abc"]
+        self.assertEqual(puts[-1][3], data)                                                           # storage got every byte, in order
+        self.assertEqual(puts[-1][2].get("x-store"), "1")
+        self.assertEqual(self.call("GET", "/api/upload/status/" + tok)[0], 404)                       # finished: token is gone
+
+    def test_8b_chunk_limits_and_unknown_tokens(self):
+        self.assertEqual(self.call("POST", "/api/upload/chunk/doesnotexist1234?offset=0", raw=b"x")[0], 404)
+        self.assertEqual(self.call("POST", "/api/upload/finish/doesnotexist1234")[0], 404)
+        _, pr, _ = self.prepare()
+        tok = pr["relay_url"].split("/")[-1]
+        self.assertEqual(self.call("POST", "/api/upload/finish/" + tok)[0], 400)                      # nothing received yet
+        self.call("POST", "/api/upload/chunk/%s?offset=0" % tok, raw=b"x" * 700000)
+        self.assertEqual(self.call("POST", "/api/upload/chunk/%s?offset=700000" % tok, raw=b"x" * 700000)[0], 413)   # UPLOAD_MAX_MB=1
+
+    def test_8c_view_counter_counts_once_per_viewer_and_validates(self):
+        st, j, _ = self.call("POST", "/api/view", {"key": "vid-77"})
+        self.assertEqual((st, j["counted"], j["views"]), (200, True, 1))
+        self.assertEqual(self.call("POST", "/api/view", {"key": "vid-77"})[1]["counted"], False)      # same viewer again: not counted
+        self.assertEqual(self.call("POST", "/api/view", {"key": "bad key!"})[0], 400)
+        self.call("POST", "/api/view", {"key": "other"})
+        self.assertEqual(self.call("GET", "/api/views?keys=vid-77,other,missing")[1]["views"], {"vid-77": 1, "other": 1})
+
+    def test_8d_counts_survive_a_restart(self):
+        self.call("POST", "/api/view", {"key": "keep-me"})
+        self.proc.terminate()
+        self.proc.wait(5)
+        self.assertTrue(os.path.exists(os.path.join(self.data, "views.json")))
+        type(self).proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "server.py")], cwd=ROOT, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:%d/healthz" % self.port, timeout=1)
+                break
+            except Exception:
+                time.sleep(0.1)
+        self.assertEqual(self.call("GET", "/api/views?keys=keep-me")[1]["views"], {"keep-me": 1})
+
+    def test_8e_download_fallback_only_from_hosts_the_api_handed_out(self):
+        u = "http://127.0.0.1:%d/files/a.mp4" % MockApi.port
+        self.assertEqual(self.call("GET", "/api/dl?u=" + urllib.parse.quote(u))[0], 400)           # nothing listed yet: refused
+        self.call("GET", "/api/videos?scope=public&limit=5")                                        # the listing teaches the server this host
+        st, _, raw = self.call("GET", "/api/dl?u=" + urllib.parse.quote(u))
+        self.assertEqual((st, raw), (200, b"VIDEO-BYTES" * 1000))
+        for evil in ["http://127.0.0.1:1/x", "https://evil.example.com/a.mp4", "file:///etc/passwd", ""]:
+            self.assertEqual(self.call("GET", "/api/dl?u=" + urllib.parse.quote(evil))[0], 400, evil)
 
     def test_9_upload_rate_limit(self):
         codes = [self.prepare()[0] for _ in range(40)]

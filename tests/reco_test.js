@@ -19,7 +19,7 @@ const noApi = async () => ({ ok: false, status: 404, json: async () => ({}) });
   F("render()");
   ok('a new person is shown the interests screen first', F("S.ov")==='interests');
   const v0 = F("intView()");
-  ok('screen text, 27 choices, "Continue (0/3)" disabled, Skip', v0.includes('What would you like to watch on FlowMedia?')&&(v0.match(/data-int=/g)||[]).length===27&&v0.includes('Continue (0/3)')&&v0.includes('disabled')&&v0.includes('Skip for now'));
+  ok('screen text, 27 choices, "Continue (0/3)" disabled, Skip', v0.includes('What would you like to watch on ZyvoPlay?')&&(v0.match(/data-int=/g)||[]).length===27&&v0.includes('Continue (0/3)')&&v0.includes('disabled')&&v0.includes('Skip for now'));
   click(f, { int: 'comedy' }); click(f, { int: 'food' });
   ok('2 chosen -> "Continue (2/3)" still disabled', F("INTD.size")===2&&F("$('#intgo').textContent")==='Continue (2/3)'&&F("$('#intgo').disabled")===true);
   click(f, { int: 'music' });
