@@ -1,4 +1,4 @@
-# FlowMedia online: app server + HTTPS (Caddy) + TURN (coturn)
+# ZyvoPlay online: app server + HTTPS (Caddy) + TURN (coturn)
 # Usage:  cp .env.example .env  (edit it)  then:  docker compose up -d --build
 services:
   app:

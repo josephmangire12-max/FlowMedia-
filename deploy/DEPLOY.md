@@ -1,4 +1,4 @@
-# Kupeleka FlowMedia mtandaoni (HTTPS + TURN)
+# Kupeleka ZyvoPlay mtandaoni (HTTPS + TURN)
 
 > Unataka njia rahisi bila kusimamia seva? Tumia **Railway** (`../RAILWAY.md`). Mwongozo huu ni wa seva yako mwenyewe (VPS) yenye TURN.
 
