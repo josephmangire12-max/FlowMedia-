@@ -1,5 +1,5 @@
 rules_version = '2';
-// FlowMedia security rules. Deploy with:  firebase deploy --only firestore:rules,firestore:indexes
+// ZyvoPlay security rules. Deploy with:  firebase deploy --only firestore:rules,firestore:indexes
 // NOTE: written carefully but not run against the emulator by the author - test them in the Rules Playground / emulator.
 service cloud.firestore {
   match /databases/{database}/documents {

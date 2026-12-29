@@ -1,4 +1,4 @@
-# Kuunganisha FlowMedia na Firebase
+# Kuunganisha ZyvoPlay na Firebase
 
 Project yako: `project-93be748e-5db2-4856-ac5` (config tayari iko kwenye `config.js`).
 
@@ -89,6 +89,6 @@ Firebase Console → Firestore → *Data* itaonyesha rekodi zote.
 | `This sign-in method is not enabled` | Washa Email/Password (hatua 1) |
 | Picha/video hazipakiwi | Storage haijawashwa / inahitaji Blaze; ukubwa > 200 MB |
 | Console inaonyesha *"The query requires an index"* | Bonyeza kiungo hicho kuunda index, au pakia `firestore.indexes.json` |
-| Akaunti ya umma: "Every member must be a registered FlowMedia user" | Wanachama lazima wawe watumiaji waliojisajili; ongeza kwa jina lao halisi |
-| Ujumbe binafsi "is not a FlowMedia user" | Jina halipo; tumia username kamili |
+| Akaunti ya umma: "Every member must be a registered ZyvoPlay user" | Wanachama lazima wawe watumiaji waliojisajili; ongeza kwa jina lao halisi |
+| Ujumbe binafsi "is not a ZyvoPlay user" | Jina halipo; tumia username kamili |
 | Skrini ya demo inaonekana sekunde moja kabla ya kuingia | Kawaida; data ya demo inabadilishwa na ya akaunti yako |
