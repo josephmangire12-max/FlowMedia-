@@ -1,6 +1,6 @@
 {
-  "appId": "com.flowmedia.app",
-  "appName": "FlowMedia",
+  "appId": "com.zyvoplay.app",
+  "appName": "ZyvoPlay",
   "webDir": "www",
   "server": { "androidScheme": "https" }
 }

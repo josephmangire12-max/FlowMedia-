@@ -1,4 +1,4 @@
-# Kutengeneza APK ya FlowMedia (Capacitor)
+# Kutengeneza APK ya ZyvoPlay (Capacitor)
 
 APK hii ni "kifuko" (WebView) kinachoendesha app yetu ya wavuti, na kuiunganisha na **seva yako ya mtandaoni**
 (`deploy/DEPLOY.md`). Seva ikiwa haipo, APK haitaona video za API wala live za wengine.
