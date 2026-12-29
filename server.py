@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FlowMedia server (local or online).
+"""ZyvoPlay server (local or online).
 
   * serves the app
   * proxies the videos API (the API key stays on the server, never sent to browsers)
@@ -20,11 +20,11 @@ Environment variables (all optional):
   UPLOAD_MAX_MB (default 500), RATE_UPLOAD (uploads per hour per IP, default 20), FLOW_API_ROOT
   TURN_USERNAME / TURN_CREDENTIAL   static credentials from a hosted TURN provider (instead of TURN_SECRET)
 """
-import base64, hashlib, hmac, http.client, http.server, json, os, re, secrets, socket, socketserver, sys, threading, time
+import atexit, base64, hashlib, hmac, http.client, http.server, json, os, re, secrets, signal, socket, socketserver, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-UA = "Mozilla/5.0 (FlowMedia proxy)"
+UA = "Mozilla/5.0 (ZyvoPlay proxy)"
 
 
 def load_env():
@@ -71,6 +71,90 @@ AI_PARAM = os.environ.get("FLOW_AI_SEARCH_PARAM", "q")
 AI_BODY = os.environ.get("FLOW_AI_SEARCH_BODY", '{"query": "{q}", "limit": {limit}}')
 RATE_SEARCH = int(os.environ.get("RATE_SEARCH", "30"))
 SEARCH_CACHE = {}
+# Weak-network uploads: the phone sends small pieces here (resumable), the server hands the whole file to storage.
+UPLOAD_DIR = os.path.join(tempfile.gettempdir(), "flowmedia_uploads")
+RATE_CHUNK = int(os.environ.get("RATE_CHUNK", "900"))
+# View counter: kept on disk (mount a Railway Volume on DATA_DIR so it survives redeploys)
+DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+VIEW_GAP = float(os.environ.get("VIEW_GAP_H", "6")) * 3600     # same viewer counts once per video per 6 h
+VIEWS, VSEEN, VLOCK, VSTATE = {}, {}, threading.Lock(), {"dirty": False, "t": 0.0}
+KEY_RE = re.compile(r"^[\w\-:.]{1,80}$")
+try:
+    VIEWS.update({k: int(v) for k, v in json.load(open(os.path.join(DATA_DIR, "views.json"))).items() if KEY_RE.match(k)})
+except Exception:
+    pass
+
+
+def views_flush(force=False):
+    with VLOCK:
+        if not VSTATE["dirty"] or (not force and time.time() - VSTATE["t"] < 5):
+            return
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            tmp = os.path.join(DATA_DIR, "views.json.tmp")
+            json.dump(VIEWS, open(tmp, "w"))
+            os.replace(tmp, os.path.join(DATA_DIR, "views.json"))
+            VSTATE["dirty"], VSTATE["t"] = False, time.time()
+        except OSError as e:
+            sys.stderr.write("  could not save views: %s\n" % e)
+
+
+def push_file(up, path, n):
+    u = urllib.parse.urlsplit(up["url"])
+    C = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    hdr = dict(up["headers"])
+    hdr.setdefault("Content-Type", up["mime"])
+    hdr["Content-Length"] = str(n)
+    conn = C(u.netloc, timeout=900)
+    try:
+        conn.putrequest("PUT", u.path + ("?" + u.query if u.query else ""), skip_accept_encoding=True)
+        for k, v in hdr.items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        with open(path, "rb") as f:
+            while True:
+                b = f.read(65536)
+                if not b:
+                    break
+                conn.send(b)
+        r = conn.getresponse()
+        r.read()
+        if not 200 <= r.status < 300:
+            raise IOError("storage answered HTTP %d" % r.status)
+    finally:
+        conn.close()
+
+
+# Download fallback: when the browser cannot read a video file directly (CORS), the server fetches it,
+# but ONLY from hosts that the videos API itself has handed out (never an arbitrary address).
+KNOWN_HOSTS = set()
+RATE_DL = int(os.environ.get("RATE_DL", "20"))
+
+
+def note_hosts(obj):
+    stack, n = [obj], 0
+    while stack and n < 50000:
+        x = stack.pop()
+        n += 1
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("stream_url", "video_url", "download_url") and isinstance(v, str) and v.lower().startswith(("http://", "https://")):
+                    if len(KNOWN_HOSTS) > 300:
+                        KNOWN_HOSTS.clear()
+                    KNOWN_HOSTS.add(urllib.parse.urlsplit(v).netloc.lower())
+                elif isinstance(v, (dict, list)):
+                    stack.append(v)
+        elif isinstance(x, list):
+            stack.extend(x)
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).netloc.lower() not in KNOWN_HOSTS:
+            raise urllib.error.URLError("redirect to an unknown host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 UPLOADS = {}  # relay token -> {url, headers, mime, exp}   (only URLs that the API itself handed out)
 CACHE = {}  # query -> (timestamp, body)
 HITS = {}  # (ip, bucket) -> [timestamps]
@@ -248,6 +332,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         now = time.time()
         for k in [k for k, v in UPLOADS.items() if v["exp"] < now]:
             UPLOADS.pop(k, None)
+            try:
+                os.remove(os.path.join(UPLOAD_DIR, k))
+            except OSError:
+                pass
         if len(UPLOADS) > 1000:
             UPLOADS.clear()
         token = secrets.token_urlsafe(16)
@@ -271,7 +359,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             sys.stderr.write("  upload complete refused: HTTP %s %s\n" % (code, str(d)[:160]))
             msg = (d.get("error") or d.get("message")) if isinstance(d, dict) else None
             return self.send_json(code if 400 <= code < 600 else 502, {"error": msg or "The API could not finish the upload"})
+        note_hosts(d)
         self.send_json(200, d)
+
+    def dl(self, query):
+        if limited(self.ip(), "dl", RATE_DL):
+            return self.send_json(429, {"error": "too many downloads, wait a moment"})
+        u = urllib.parse.parse_qs(query).get("u", [""])[0]
+        p = urllib.parse.urlsplit(u)
+        if not (p.scheme == "https" or (p.scheme == "http" and os.environ.get("ALLOW_HTTP_DL") == "1")) or p.netloc.lower() not in KNOWN_HOSTS:
+            return self.send_json(400, {"error": "This link cannot be downloaded through the server"})
+        try:
+            r = urllib.request.build_opener(_Redirect).open(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=60)
+        except Exception as e:
+            return self.send_json(502, {"error": "could not fetch the file: %s" % e})
+        self.send_response(200)
+        self.send_header("Content-Type", r.headers.get("Content-Type", "video/mp4"))
+        if r.headers.get("Content-Length"):
+            self.send_header("Content-Length", r.headers["Content-Length"])
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            while True:
+                b = r.read(65536)
+                if not b:
+                    break
+                self.wfile.write(b)
+        except OSError:
+            pass
 
     def do_PUT(self):
         m = re.match(r"^/api/upload/relay/([A-Za-z0-9_\-]{10,64})$", self.path.split("?")[0])
@@ -309,8 +424,102 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(200, {"ok": True})
         self.send_json(502, {"error": "storage answered HTTP %d" % resp.status})
 
+    def up_up(self, tok):
+        up = UPLOADS.get(tok)
+        if not up or up["exp"] < time.time():
+            self.send_json(404, {"error": "upload expired or unknown, start again"})
+            return None, None
+        return up, os.path.join(UPLOAD_DIR, tok)
+
+    def up_chunk(self, tok, query):
+        up, path = self.up_up(tok)
+        if not up:
+            return
+        if limited(self.ip(), "chunk", RATE_CHUNK):
+            return self.send_json(429, {"error": "slow down a little"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 8 * 1048576:
+            return self.send_json(400, {"error": "bad chunk size"})
+        data = self.rfile.read(n)
+        try:
+            off = int(urllib.parse.parse_qs(query).get("offset", ["0"])[0])
+        except ValueError:
+            off = -1
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        got = os.path.getsize(path) if os.path.exists(path) else 0
+        if len(data) != n:
+            return self.send_json(400, {"error": "incomplete chunk", "received": got})
+        if off != got:                       # the phone lost track (a retry after a timeout): tell it where we are
+            return self.send_json(409, {"received": got})
+        if got + n > UPLOAD_MAX:
+            os.remove(path)
+            return self.send_json(413, {"error": "The video is too large (max %d MB)" % (UPLOAD_MAX // 1048576)})
+        with open(path, "ab") as f:
+            f.write(data)
+        up["exp"] = max(up["exp"], time.time() + 3600)
+        self.send_json(200, {"received": got + n})
+
+    def up_status(self, tok):
+        up, path = self.up_up(tok)
+        if up:
+            self.send_json(200, {"received": os.path.getsize(path) if os.path.exists(path) else 0})
+
+    def up_finish(self, tok):
+        up, path = self.up_up(tok)
+        if not up:
+            return
+        n = os.path.getsize(path) if os.path.exists(path) else 0
+        if n <= 0:
+            return self.send_json(400, {"error": "nothing was received"})
+        err = None
+        for i in range(3):
+            try:
+                push_file(up, path, n)
+                err = None
+                break
+            except Exception as e:
+                err = e
+                time.sleep(1 + i)
+        if err:
+            return self.send_json(502, {"error": "Could not hand the video to storage: %s" % err})
+        os.remove(path)
+        UPLOADS.pop(tok, None)
+        self.send_json(200, {"ok": True, "size": n})
+
+    def view_post(self):
+        try:
+            key = str(read_json(self).get("key", ""))
+        except Exception as e:
+            return self.send_json(400, {"error": str(e)})
+        if not KEY_RE.match(key):
+            return self.send_json(400, {"error": "bad key"})
+        ip = self.ip()
+        if limited(ip, "view", 120):
+            return self.send_json(429, {"error": "too many requests"})
+        now = time.time()
+        with VLOCK:
+            fresh = now - VSEEN.get((ip, key), 0) >= VIEW_GAP
+            if fresh:
+                if len(VSEEN) > 50000:
+                    VSEEN.clear()
+                VSEEN[(ip, key)] = now
+                VIEWS[key] = VIEWS.get(key, 0) + 1
+                VSTATE["dirty"] = True
+            total = VIEWS.get(key, 0)
+        views_flush()
+        self.send_json(200, {"counted": fresh, "views": total})
+
+    def views_get(self, query):
+        keys = [k for k in urllib.parse.parse_qs(query).get("keys", [""])[0].split(",") if KEY_RE.match(k)][:300]
+        self.send_json(200, {"views": {k: VIEWS[k] for k in keys if k in VIEWS}})
+
     def do_POST(self):
         p0 = self.path.split("?")[0]
+        mc = re.match(r"^/api/upload/(chunk|finish)/([A-Za-z0-9_\-]{10,64})$", p0)
+        if mc:
+            return self.up_chunk(mc.group(2), self.path.partition("?")[2]) if mc.group(1) == "chunk" else self.up_finish(mc.group(2))
+        if p0 == "/api/view":
+            return self.view_post()
         if p0 == "/api/upload/prepare":
             return self.up_prepare()
         if p0 == "/api/upload/complete":
@@ -341,6 +550,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.live_rooms()
         if u.path == "/live/poll":
             return self.live_poll(u.query)
+        ms = re.match(r"^/api/upload/status/([A-Za-z0-9_\-]{10,64})$", u.path)
+        if ms:
+            return self.up_status(ms.group(1))
+        if u.path == "/api/dl":
+            return self.dl(u.query)
+        if u.path == "/api/views":
+            return self.views_get(u.query)
         if u.path == "/api/search":
             return self.search(u.query)
         if u.path == "/api/videos":
@@ -428,7 +644,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             req = urllib.request.Request(url, headers={"x-api-key": API_KEY, "Accept": "application/json", "User-Agent": UA})
             with urllib.request.urlopen(req, timeout=25) as r:
                 body = r.read()
-            json.loads(body)
+            note_hosts(json.loads(body))
             if len(CACHE) > 200:
                 CACHE.clear()
             CACHE[query] = (time.time(), body)
@@ -451,6 +667,10 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
 
 
+atexit.register(lambda: views_flush(True))
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))     # a redeploy keeps the counts
+
+
 if __name__ == "__main__":
     try:
         _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -459,7 +679,7 @@ if __name__ == "__main__":
         _s.close()
     except Exception:
         lan = ""
-    print("FlowMedia running at  http://localhost:%d" % PORT)
+    print("ZyvoPlay running at  http://localhost:%d" % PORT)
     if lan:
         print("Same Wi-Fi (watch live / use the app):  http://%s:%d" % (lan, PORT))
     print("API:", API_BASE or "(not set)", "| key:", "set" if API_KEY else "MISSING",

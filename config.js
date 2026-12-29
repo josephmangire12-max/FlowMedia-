@@ -1,4 +1,4 @@
-// FlowMedia configuration (safe to commit: contains NO secrets).
+// ZyvoPlay configuration (safe to commit: contains NO secrets).
 // The videos-API key goes in .env (FLOW_API_KEY=...), never here. Copy .env.example to .env.
 window.FLOW_CONFIG = {
   apiBase: "https://safi-space-manager.lovable.app/api/public/v1/videos",

@@ -1,4 +1,4 @@
-# FlowMedia
+# ZyvoPlay
 
 Videos, Shorts, Live (gift lives, guests on stage), public accounts, shop & ads — one web app, one small Python server, Firebase for data.
 

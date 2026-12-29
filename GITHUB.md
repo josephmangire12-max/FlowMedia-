@@ -1,4 +1,4 @@
-# Kuweka FlowMedia kwenye GitHub
+# Kuweka ZyvoPlay kwenye GitHub
 
 ## 1. Hakikisha hakuna siri
 - Ufunguo wa API ya video upo kwenye **`.env`** pekee (`FLOW_API_KEY=...`). `.gitignore` inazuia `.env` kupakiwa.
@@ -15,7 +15,7 @@ cd flowmedia-server
 git init
 git add .
 git status            # hakikisha HAKUNA .env kwenye orodha
-git commit -m "FlowMedia: app + server + Firebase rules"
+git commit -m "ZyvoPlay: app + server + Firebase rules"
 git branch -M main
 git remote add origin https://github.com/JINA-LAKO/flowmedia-server.git
 git push -u origin main

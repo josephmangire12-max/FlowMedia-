@@ -1,4 +1,4 @@
-# Kupeleka FlowMedia kwenye Railway (kutoka GitHub)
+# Kupeleka ZyvoPlay kwenye Railway (kutoka GitHub)
 
 Railway inajenga na kuendesha repo yako kiotomatiki kila unapofanya `git push`, na inakupa anwani ya **HTTPS** bila kazi ya ziada.
 
@@ -80,3 +80,7 @@ Kwenye `apk/config.apk.js` weka `serverUrl: "https://ANWANI"`, kisha fuata `apk/
 | `429 Too many` | Ongeza `RATE_API` / `RATE_UPLOAD` kwenye Variables |
 | Kuingia kunakataa | Ongeza anwani kwenye Firebase *Authorized domains* |
 | Live haionekani kwa wengine | Seva moja tu na TURN; angalia sehemu ya vikomo |
+
+## Upakiaji kwenye mtandao hafifu na idadi ya views
+- **Upakiaji:** kwenye mtandao mzuri video inaenda moja kwa moja kwenye hifadhi. Kwenye 2G/3G, ikizimwa au ikichelewa, app inatuma **vipande vidogo** kupitia seva yako; kila kipande kinarudiwa chenyewe kikishindwa, na ukubwa wake unabadilika kulingana na kasi. Seva inapeleka video nzima kwenye hifadhi mwishoni. Faili za muda ziko kwenye diski ya muda ya Railway.
+- **Views:** zinahesabiwa mara moja kwa kila mtazamaji kwa kila video kila saa 6, zinahifadhiwa kwenye simu **na** kwenye seva (`data/views.json`). Ili zisipotee kwenye **redeploy**, ongeza **Volume** kwenye huduma ya Railway na uweke `DATA_DIR` iwe njia ya volume hiyo (kwa mfano `/data`). Bila volume, idadi ya views ya seva inaanza upya kila redeploy (ya simu inabaki).
