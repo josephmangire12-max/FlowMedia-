@@ -40,6 +40,15 @@ const boot = (ls, cfg = {}) => makeCtx(cfg, async () => J({}, 404), { ls });
   run(o, "S.me.name='Ana2';save()"); ok('changes keep saving to that person\u2019s own storage', JSON.parse(run(o, "localStorage.getItem('flowmedia_fb_u1')")).me.name === 'Ana2');
   ok('sign-out forgets the remembered person', html.includes("a==='fbout'){try{localStorage.removeItem('zyvo_uid')}catch(e){}"));
   ok('without internet the app does not nag with a Firebase error', html.includes("if(navigator.onLine!==false)toast('Couldn’t load Firebase"));
+  // ----- search next to the bell, pinned header, pinned player -----
+  const sh = boot({ flowmedia_usd: JSON.stringify({ pref: PREF }) }); run(sh, "S.ov=null;S.tab='home'");
+  const hd = run(sh, "head('x')");
+  ok('Search button sits right beside the bell, in the header', hd.indexOf('data-act="hsearch"') > 0 && hd.indexOf('data-act="hsearch"') < hd.indexOf('data-act="msgs"') && hd.indexOf('data-act="msgs"') - hd.indexOf('data-act="hsearch"') < 260);
+  ok('the header stays on screen while the list is scrolled (sticky)', /header\.top,\.bh\{[^}]*position:sticky;top:0/.test(html));
+  ok('tapping Search opens the search box inside that pinned header, and only one search box exists', (run(sh, "S.sopen=1;S.tab='home'"), true) && (run(sh, "home()").match(/id="q"/g) || []).length === 1 && run(sh, "home()").indexOf('class="hs"') < run(sh, "home()").indexOf('class="chips"') && run(sh, "home()").indexOf('class="hs"') < run(sh, "home()").indexOf('</header>'));
+  ok('the box closes with the same button, clearing the search', (run(sh, "S.q='abc'"), run(sh, "head('x')").includes('aria-label="Search">') && run(sh, "head('x')").includes('<path')) && (run(sh, "S.sopen=0;S.q=''"), !run(sh, "head('x')").includes('class="hs"')));
+  const bundle = run(sh, "S.media=[{id:1,title:'V',by:'a',type:'video',src:'https://cdn/v.mp4',v:1,d:1,g:0,cat:'general'}];PL={m:S.media[0],v:null,R:[240],t:0,q:'auto',bw:3000,dur:100};watchHTML(S.media[0])");
+  ok('while watching, the video stays pinned at the top when you scroll the page below it', bundle.includes("id='stage' style='position:sticky;top:0;z-index:6;"));
   ok('the app shell is cached for offline opening (service worker v2)', fs.readFileSync(__dirname + '/../sw.js', 'utf8').includes('zyvoplay-shell-v2'));
   done();
 })().catch(e => { console.log('TEST ERROR', e.stack); process.exit(1) });
