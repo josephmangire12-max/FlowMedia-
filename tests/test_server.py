@@ -258,6 +258,11 @@ class T(Base):
         for evil in ["http://127.0.0.1:1/x", "https://evil.example.com/a.mp4", "file:///etc/passwd", ""]:
             self.assertEqual(self.call("GET", "/api/dl?u=" + urllib.parse.quote(evil))[0], 400, evil)
 
+    def test_8f_status_page_explains_the_state_and_hides_the_key(self):
+        st, j, raw = self.call("GET", "/api/status")
+        self.assertEqual((st, j["key_set"], j["videos"], j["returned"]), (200, True, "OK", 3))
+        self.assertNotIn(KEY.encode(), raw)
+
     def test_9_upload_rate_limit(self):
         codes = [self.prepare()[0] for _ in range(40)]
         self.assertIn(429, codes)
@@ -303,6 +308,30 @@ class TPostAI(Base):
         self.assertEqual(st, 200)
         self.assertEqual(j["results"][0]["title"], 'Echo: say "hi" x3')             # quotes in the query survive the JSON template
         self.assertEqual(j["results"][0]["type"], "web")
+
+
+class TNoKey(Base):
+    @classmethod
+    def extra_env(cls):
+        return {"FLOW_API_KEY": ""}
+
+    def test_status_says_the_key_is_missing(self):
+        j = self.call("GET", "/api/status")[1]
+        self.assertEqual((j["key_set"], j["videos"]), (False, "FAIL"))
+        self.assertIn("FLOW_API_KEY", j["hint"])
+        self.assertEqual(self.call("GET", "/api/videos?limit=1")[0], 500)
+
+
+class TBadKey(Base):
+    @classmethod
+    def extra_env(cls):
+        return {"FLOW_API_KEY": "WRONG-KEY"}
+
+    def test_status_says_the_key_is_refused(self):
+        j = self.call("GET", "/api/status")[1]
+        self.assertEqual((j["videos"], j["http"]), ("FAIL", 401))
+        self.assertIn("refused the key", j["hint"])
+        self.assertNotIn("WRONG-KEY", json.dumps(j))
 
 
 if __name__ == "__main__":
