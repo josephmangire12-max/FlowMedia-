@@ -553,6 +553,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ms = re.match(r"^/api/upload/status/([A-Za-z0-9_\-]{10,64})$", u.path)
         if ms:
             return self.up_status(ms.group(1))
+        if u.path == "/api/status":
+            return self.status()
         if u.path == "/api/dl":
             return self.dl(u.query)
         if u.path == "/api/views":
@@ -629,6 +631,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
+
+    def status(self):
+        """Open https://YOUR-DOMAIN/api/status to see why videos do not arrive. Never shows the key."""
+        if limited(self.ip(), "status", 20):
+            return self.send_json(429, {"error": "too many requests"})
+        out = {"server": "ok", "key_set": bool(API_KEY), "api_base": API_BASE, "ai_search_set": bool(AI_URL), "views_counted": len(VIEWS)}
+        if not API_KEY:
+            out.update(videos="FAIL", hint="FLOW_API_KEY is not set. In Railway > your service > Variables add FLOW_API_KEY, then redeploy.")
+            return self.send_json(200, out)
+        try:
+            req = urllib.request.Request(API_BASE + "?scope=public&limit=1", headers={"x-api-key": API_KEY, "Accept": "application/json", "User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                d = json.loads(r.read())
+            items = d if isinstance(d, list) else next((d[k] for k in ("videos", "results", "items", "data") if isinstance(d.get(k), list)), [])
+            out.update(videos="OK" if items else "EMPTY", http=200, returned=len(items),
+                       hint="The API works." if items else "The API answered but returned no public videos. Check that the account has public videos.")
+        except urllib.error.HTTPError as e:
+            hint = {401: "The API refused the key (wrong, expired or rotated). Copy the current key and update FLOW_API_KEY in Railway.",
+                    403: "The API refused the key (no permission). Check the key's permissions.",
+                    404: "The API address is wrong. Check FLOW_API_BASE.", 429: "The API says too many requests. Wait a minute."}.get(e.code, "The API answered an error.")
+            out.update(videos="FAIL", http=e.code, hint=hint)
+        except urllib.error.URLError as e:
+            out.update(videos="FAIL", hint="This server cannot reach the API: %s" % e.reason)
+        except Exception as e:
+            out.update(videos="FAIL", hint="%s: %s" % (type(e).__name__, e))
+        self.send_json(200, out)
 
     def api(self, query):
         if not API_KEY:

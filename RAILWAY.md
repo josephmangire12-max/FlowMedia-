@@ -84,3 +84,10 @@ Kwenye `apk/config.apk.js` weka `serverUrl: "https://ANWANI"`, kisha fuata `apk/
 ## Upakiaji kwenye mtandao hafifu na idadi ya views
 - **Upakiaji:** kwenye mtandao mzuri video inaenda moja kwa moja kwenye hifadhi. Kwenye 2G/3G, ikizimwa au ikichelewa, app inatuma **vipande vidogo** kupitia seva yako; kila kipande kinarudiwa chenyewe kikishindwa, na ukubwa wake unabadilika kulingana na kasi. Seva inapeleka video nzima kwenye hifadhi mwishoni. Faili za muda ziko kwenye diski ya muda ya Railway.
 - **Views:** zinahesabiwa mara moja kwa kila mtazamaji kwa kila video kila saa 6, zinahifadhiwa kwenye simu **na** kwenye seva (`data/views.json`). Ili zisipotee kwenye **redeploy**, ongeza **Volume** kwenye huduma ya Railway na uweke `DATA_DIR` iwe njia ya volume hiyo (kwa mfano `/data`). Bila volume, idadi ya views ya seva inaanza upya kila redeploy (ya simu inabaki).
+
+## Video za nje hazije? Fungua ukurasa wa uchunguzi
+Fungua `https://DOMAIN-YAKO/api/status` kwenye kivinjari. Unaonyesha kama ufunguo (`FLOW_API_KEY`) umewekwa, kama API ya video inajibu, na **sababu kwa Kiswahili/Kiingereza** pamoja na hatua ya kuchukua. Haionyeshi ufunguo wenyewe.
+- `key_set: false` → weka `FLOW_API_KEY` kwenye Railway > Variables kisha Redeploy.
+- `http: 401` → ufunguo si sahihi au ulibadilishwa; weka wa sasa.
+- `videos: OK` lakini app bado haionyeshi → kwenye APK angalia `serverUrl` ndani ya `apk/config.apk.js` (lazima iwe domain yako ya Railway).
+- Toleo la hakiki ndani ya Claude (artifact) **haliwezi kamwe** kufikia video za nje; linafanya kazi kwenye Railway/APK tu.
