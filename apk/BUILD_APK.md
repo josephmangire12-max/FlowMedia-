@@ -46,3 +46,9 @@ Kwa Google Play unahitaji akaunti ya developer ($25 mara moja) na AAB badala ya 
 - **Kusasisha app:** badilisha `index.html`, kisha rudia `npx cap sync android` na ujenge APK mpya.
 - **iPhone:** inahitaji Mac na Xcode (`npx cap add ios`). Haijafunikwa hapa.
 - **Haki za nyimbo na maudhui:** kama utaweka app kwenye duka, hakikisha una haki za muziki na video zinazotumika.
+
+## Bila kompyuta: jenga kwenye GitHub (Actions)
+1. Weka mradi kwenye GitHub (repo **private**).
+2. Fungua **Actions > Build APK > Run workflow** kisha **Run** (domain ya Railway tayari iko kwenye `apk/config.apk.js`, acha kisanduku tupu).
+3. Ikimaliza, fungua mbio hizo na upakue **ZyvoPlay-debug-apk** chini ya **Artifacts** (ni zip yenye `app-debug.apk`).
+Haijajaribiwa na mwandishi: mbio za kwanza zinaweza kuhitaji marekebisho madogo.
