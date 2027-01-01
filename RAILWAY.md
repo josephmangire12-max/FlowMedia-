@@ -91,3 +91,10 @@ Fungua `https://DOMAIN-YAKO/api/status` kwenye kivinjari. Unaonyesha kama ufungu
 - `http: 401` → ufunguo si sahihi au ulibadilishwa; weka wa sasa.
 - `videos: OK` lakini app bado haionyeshi → kwenye APK angalia `serverUrl` ndani ya `apk/config.apk.js` (lazima iwe domain yako ya Railway).
 - Toleo la hakiki ndani ya Claude (artifact) **haliwezi kamwe** kufikia video za nje; linafanya kazi kwenye Railway/APK tu.
+
+## Kasi, viungo vya video, malipo na Live (toleo jipya)
+- **Kasi:** seva inabana (gzip) ukurasa na orodha za video, na app inafunguka papo hapo kutoka kwenye simu (service worker) huku ikijisasisha nyuma ya pazia. **Toleo jipya linaonekana mara ya pili unapofungua app.** Vitu vizito (orodha kubwa ya video, Firebase) vinasubiri video ya kwanza ianze kucheza.
+- **Kiungo cha kila video:** `https://DOMAIN/v/<id>`. Unakipata ukibonyeza Share, au More > Copy link, na baada ya kupakia video. Kiungo kinafungua video hiyo moja kwa moja, na WhatsApp/Facebook huonyesha jina na picha yake.
+- **Malipo:** yameandikwa "Coming soon". Ukiyafungua baadaye weka `paymentsOpen: true` kwenye `config.js`.
+- **Live:** "Live stream" (chat na wageni jukwaani) na "Broadcast" (upande mmoja: kutuma matangazo, watazamaji hawawezi kukutumia ujumbe, idadi yao inaonekana).
+- Faili za siri za mradi (`server.py`, `.env`, `data/`, n.k.) sasa zimefichwa kwenye seva.

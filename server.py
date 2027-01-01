@@ -20,7 +20,7 @@ Environment variables (all optional):
   UPLOAD_MAX_MB (default 500), RATE_UPLOAD (uploads per hour per IP, default 20), FLOW_API_ROOT
   TURN_USERNAME / TURN_CREDENTIAL   static credentials from a hosted TURN provider (instead of TURN_SECRET)
 """
-import atexit, base64, hashlib, hmac, http.client, http.server, json, os, re, secrets, signal, socket, socketserver, sys, tempfile, threading, time
+import atexit, base64, gzip, html as htmllib, mimetypes, hashlib, hmac, http.client, http.server, json, os, re, secrets, signal, socket, socketserver, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -128,7 +128,17 @@ def push_file(up, path, n):
 # Download fallback: when the browser cannot read a video file directly (CORS), the server fetches it,
 # but ONLY from hosts that the videos API itself has handed out (never an arbitrary address).
 KNOWN_HOSTS = set()
+VMETA = {}   # api id -> {title, thumb}, learned from listings, used for share-page previews
 RATE_DL = int(os.environ.get("RATE_DL", "20"))
+GZIP_MIN = int(os.environ.get("GZIP_MIN", "1400"))   # smaller answers are not compressed
+
+
+def meta_title(name):
+    base = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name)
+    p = base.split("__")
+    if p[0] in ("FM-S", "FM-V", "FM-P") and len(p) >= 4:
+        base = "__".join(p[3:])
+    return re.sub(r"\s+", " ", re.sub(r"\(\d+\)$", "", base.replace("_", " "))).strip()[:120] or "Video"
 
 
 def note_hosts(obj):
@@ -137,6 +147,10 @@ def note_hosts(obj):
         x = stack.pop()
         n += 1
         if isinstance(x, dict):
+            if x.get("stream_url") and x.get("id") is not None:
+                if len(VMETA) > 3000:
+                    VMETA.clear()
+                VMETA[str(x["id"])] = {"title": meta_title(str(x.get("name") or "")), "thumb": str(x.get("thumbnail_url") or "")}
             for k, v in x.items():
                 if k in ("stream_url", "video_url", "download_url") and isinstance(v, str) and v.lower().startswith(("http://", "https://")):
                     if len(KNOWN_HOSTS) > 300:
@@ -155,6 +169,8 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+BLOCKED = re.compile(r"(^|/)\.|\.(py|pyc|md|yml|yaml|sh|bat|toml|txt|example)$|^/(data|tests|firebase|deploy|apk|__pycache__|tools)(/|$)", re.I)
+ALLOWED_EXT = re.compile(r"\.(js|css|png|jpe?g|gif|webp|svg|ico|webmanifest|json|woff2?)$", re.I)
 UPLOADS = {}  # relay token -> {url, headers, mime, exp}   (only URLs that the API itself handed out)
 CACHE = {}  # query -> (timestamp, body)
 HITS = {}  # (ip, bucket) -> [timestamps]
@@ -285,8 +301,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def send_json(self, code, body, cache=""):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
+        gz = len(body) > GZIP_MIN and "gzip" in self.headers.get("Accept-Encoding", "")
+        if gz:
+            body = gzip.compress(body, 5)
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", ALLOW)
         self.send_header("Cache-Control", "no-store")
@@ -565,6 +587,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.api(u.query)
         if u.path == "/config.js":
             return self.config()
+        mv = re.match(r"^/v/([\w\-:.]{1,80})$", u.path)
+        if mv:
+            return self.share_page(mv.group(1))
+        if u.path in ("/", "/index.html", "/sw.js", "/app-ads.txt"):
+            return self.static(u.path)
+        if BLOCKED.search(u.path) or not ALLOWED_EXT.search(u.path):
+            return self.send_json(404, {"error": "not found"})
         return super().do_GET()
 
     def search(self, query):
@@ -615,6 +644,55 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             msgs = [m for m in MSGS if m["seq"] > since]
             nxt = SEQ
         self.send_json(200, {"msgs": msgs, "next": nxt})
+
+    def static(self, path, body=None, ctype=None, extra=""):
+        name = "index.html" if path in ("/", "/index.html") else path[1:]
+        full = os.path.join(ROOT, name)
+        try:
+            st = os.stat(full)
+            if body is None:
+                body = open(full, "rb").read()
+        except OSError:
+            return self.send_json(404, {"error": "not found"})
+        etag = 'W/"%d-%d%s"' % (st.st_size, int(st.st_mtime), extra)
+        if body is not None and self.headers.get("If-None-Match") == etag and not extra:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        ctype = ctype or (mimetypes.guess_type(name)[0] or "text/plain")
+        gz = len(body) > GZIP_MIN and "gzip" in self.headers.get("Accept-Encoding", "")
+        if gz:
+            body = gzip.compress(body, 6)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") or ctype.endswith("javascript") else ""))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def share_page(self, key):
+        """/v/<id>: the app, with a title and picture in the head so WhatsApp/Facebook show a preview of that video."""
+        try:
+            page = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+        except OSError:
+            return self.send_json(404, {"error": "not found"})
+        m = VMETA.get(key)
+        title = (m["title"] if m else "Watch on ZyvoPlay")
+        e = lambda x: htmllib.escape(x, quote=True)
+        tags = '<meta property="og:site_name" content="ZyvoPlay"><meta property="og:type" content="video.other"><meta property="og:title" content="%s"><meta property="og:description" content="Watch this video on ZyvoPlay"><meta name="twitter:card" content="summary_large_image">' % e(title)
+        if m and m["thumb"].startswith("https://"):
+            tags += '<meta property="og:image" content="%s">' % e(m["thumb"])
+        host = self.headers.get("Host", "")
+        if host:
+            proto = "https" if (TRUST_PROXY or self.headers.get("X-Forwarded-Proto") == "https") else "http"
+            tags += '<meta property="og:url" content="%s">' % e("%s://%s/v/%s" % (proto, host, key))
+        page = page.replace("<title>ZyvoPlay</title>", "<title>%s</title>" % e(title + " · ZyvoPlay"), 1).replace("</head>", tags + "</head>", 1)
+        self.static("/index.html", page.encode(), "text/html", extra="-" + key)
 
     def config(self):
         try:
