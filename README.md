@@ -32,6 +32,8 @@ Without Firebase set up the app still works in **offline demo** mode. To save da
 ## Ads (AdMob, Android/iOS app only)
 Shorts: an ad after every 10 videos. Normal videos: an ad before and after each video. Works inside the **APK** only (AdMob has no web SDK); the Railway/web version shows no ads. Test ids are preconfigured; see `apk/ADMOB.md` before you release.
 
+Ads also work when the website is wrapped by the AppMint builder (Ad Control: Developer-controlled): see `apk/APPMINT.md`.
+
 ## AI / web search
 The Hifadhi document I was given only describes uploading, so I could not find the AI endpoint. `server.py` has a connector that stays OFF until you set `FLOW_AI_SEARCH_URL` (GET with `?q=&limit=`, or POST with `FLOW_AI_SEARCH_METHOD=POST` and a `FLOW_AI_SEARCH_BODY` template). Results (videos from the API and links from the web) are shown under "AI results". Send me the endpoint's documentation and I will match it exactly.
 

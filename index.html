@@ -745,13 +745,20 @@ const AD={ready:false,loaded:false,loading:false,busy:false,last:0,shorts:0,last
 function adPlug(){const C=window.Capacitor;return C&&C.Plugins&&C.Plugins.AdMob?C.Plugins.AdMob:null}
 function adId(){const C=window.Capacitor,ios=!!(C&&C.getPlatform&&C.getPlatform()==='ios');return ios?ADC.iosInterstitial:ADC.androidInterstitial}
 const adsOn=()=>!!(ADC.enabled&&AD.ready),adsFree=()=>adsOn()&&AD.loaded&&!AD.busy&&Date.now()-AD.last>=(ADC.minGapSec||0)*1000;
-async function adsPrep(){if(!AD.plug||AD.loaded||AD.loading)return;AD.loading=true;try{await AD.plug.prepareInterstitial({adId:adId(),isTesting:!!ADC.testing});AD.loaded=true}catch(e){AD.loaded=false;setTimeout(adsPrep,30000)}AD.loading=false}
-async function adsInit(){const p=adPlug();if(!ADC.enabled||!p||AD.ready||!adId())return;try{await p.initialize({initializeForTesting:!!ADC.testing});AD.plug=p;AD.ready=true;adsPrep()}catch(e){console.warn('[ads] could not start',e)}}
+/* Two ways to reach AdMob: (1) AppMintAds, the bridge of the AppMint website-to-APK builder ("Ad Control: Developer-controlled"), (2) the Capacitor AdMob plugin (our own APK) */
+async function adsPrep(){if(AD.loaded||AD.loading)return;
+ if(AD.mint){AD.loading=true;try{const r=await AD.mint.load('interstitial');AD.loaded=(r&&typeof r.ok==='boolean')?r.ok:!!(AD.mint.isReady&&AD.mint.isReady('interstitial'))}catch(e){AD.loaded=false}AD.loading=false;if(!AD.loaded)setTimeout(adsPrep,30000);return}
+ if(!AD.plug)return;AD.loading=true;try{await AD.plug.prepareInterstitial({adId:adId(),isTesting:!!ADC.testing});AD.loaded=true}catch(e){AD.loaded=false;setTimeout(adsPrep,30000)}AD.loading=false}
+async function adsInit(){if(AD.ready)return;const m=window.AppMintAds;
+ if(m&&m.show&&m.load&&ADC.enabled!==false){ADC.enabled=true;AD.mint=m;AD.ready=true;adsPrep();return}
+ const p=adPlug();if(!ADC.enabled||!p||!adId())return;try{await p.initialize({initializeForTesting:!!ADC.testing});AD.plug=p;AD.ready=true;adsPrep()}catch(e){console.warn('[ads] could not start',e)}}
 /* shows one full-screen ad; resolves true when it was closed, false when none was shown. It can never block the app for more than maxWaitSec. */
 function adsBreak(kind){return new Promise(res=>{const gap=(ADC.minGapSec||0)*1000;if(!adsFree()||Date.now()-AD.last<gap)return res(false);AD.busy=true;AD.loaded=false;const hs=[];let done=false,hid=false,t;
  const vis=()=>{if(document.visibilityState==='hidden')hid=true;else if(hid)fin(true)};
  const fin=ok=>{if(done)return;done=true;clearTimeout(t);try{document.removeEventListener('visibilitychange',vis)}catch(e){}hs.forEach(x=>{try{x&&x.remove&&x.remove()}catch(e){}});AD.busy=false;if(ok)AD.last=Date.now();setTimeout(adsPrep,300);res(ok)};
- t=setTimeout(()=>fin(true),(ADC.maxWaitSec||45)*1000);try{document.addEventListener('visibilitychange',vis)}catch(e){}
+ t=setTimeout(()=>fin(true),(ADC.maxWaitSec||45)*1000);
+ if(AD.mint){Promise.resolve(AD.mint.show('interstitial')).then(r=>fin(!(r&&r.shown===false))).catch(()=>fin(false));return}
+ try{document.addEventListener('visibilitychange',vis)}catch(e){}
  const on=(ev,f)=>{try{Promise.resolve(AD.plug.addListener(ev,f)).then(x=>{if(done&&x&&x.remove)x.remove();else hs.push(x)}).catch(()=>{})}catch(e){}};
  on('interstitialAdDismissed',()=>fin(true));on('interstitialAdFailedToShow',()=>fin(false));
  try{Promise.resolve(AD.plug.showInterstitial()).catch(()=>fin(false))}catch(e){fin(false)}})}
@@ -999,7 +1006,7 @@ document.addEventListener('click',e=>{
   if(a==='pclose'){clearInterval(PL.iv);PL=null;$('#pl')?.remove();return render()}
 });
 render();
-applyTheme();loadApi();fbInit();if(S.startShorts!==false&&!S.ov&&S.tab==='home'&&S.shorts.some(s=>s.src)){S.sq='';S.ov='shorts';render();try{preconnect(S.shorts.find(s=>s.src).src)}catch(e){}}adsInit();S.media.forEach(applyViews);offlineBoot();if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});setTimeout(loadViews,3500);setTimeout(loadViews,12000);window.addEventListener&&window.addEventListener('online',loadViews);Live.init().then(()=>Live.poll());setTimeout(()=>{if(webState==='loading'&&!API_ON){webState='err';if(S.tab==='home'&&!S.ov&&!PL)render()}},1200);
+applyTheme();loadApi();fbInit();if(S.startShorts!==false&&!S.ov&&S.tab==='home'&&S.shorts.some(s=>s.src)){S.sq='';S.ov='shorts';render();try{preconnect(S.shorts.find(s=>s.src).src)}catch(e){}}adsInit();{let n=0;const iv=setInterval(()=>{if(AD.ready||++n>10)clearInterval(iv);else adsInit()},1000)}S.media.forEach(applyViews);offlineBoot();if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});setTimeout(loadViews,3500);setTimeout(loadViews,12000);window.addEventListener&&window.addEventListener('online',loadViews);Live.init().then(()=>Live.poll());setTimeout(()=>{if(webState==='loading'&&!API_ON){webState='err';if(S.tab==='home'&&!S.ov&&!PL)render()}},1200);
 </script>
 </body>
 </html>
