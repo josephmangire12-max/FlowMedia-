@@ -16,7 +16,7 @@ function makeCtx(name){
   const ctx={document:doc,window:{BroadcastChannel:BC,AudioContext:AC,MediaRecorder:undefined},BroadcastChannel:BC,RTCPeerConnection:PC,MediaStream:MS,localStorage:{getItem:()=>null,setItem(){}},matchMedia:()=>({matches:false}),structuredClone:x=>JSON.parse(JSON.stringify(x)),
    fetch:async()=>{throw new TypeError('no server')},navigator:{mediaDevices:{getUserMedia:async()=>new MS([mkTrack('video'),mkTrack('audio')])}},URL:class{constructor(u){const m=String(u).match(/^(https?:)\/\/([^/]+)/);if(!m)throw 1;this.protocol=m[1];this.origin=m[0]}static createObjectURL(){return'blob:x'}},
    AbortController:class{constructor(){this.signal={}}abort(){}},IntersectionObserver:function(){this.observe=()=>{}},location:{protocol:'file:'},setTimeout,clearTimeout,setInterval,clearInterval,setImmediate,console,Math,Date,JSON,Promise,Set,Object,Array,String,Number,Blob:function(){},Image:function(){},_L:L,_name:name};
-  ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(src,ctx);try{vm.runInContext("S.pref={done:true,ints:[],cats:{},auth:{},tags:{},seen:{},ts:Date.now()}",ctx)}catch(e){}return ctx}
+  ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(src,ctx);try{vm.runInContext("PAY_SOON=false;S.pref={done:true,ints:[],cats:{},auth:{},tags:{},seen:{},ts:Date.now()}",ctx)}catch(e){}return ctx}
 const run=(c,code)=>vm.runInContext(code,c);
 const click=(c,ds)=>{const t={dataset:ds,remove(){},closest:()=>t,tagName:'BUTTON',textContent:'',classList:{toggle(){},contains:()=>false}};(c._L.click||[]).forEach(f=>f({target:t,stopPropagation(){}}))};
 const set=(c,id,v)=>run(c,`$('${id}').value=${JSON.stringify(v)}`);
@@ -105,5 +105,25 @@ let pass=0,fail=0;const ok=(n,v)=>{console.log((v?'PASS':'FAIL').padEnd(5),n);v?
  ok('standard live is not auto-shared as gift card',run(H,"liveCards().length")===0);
  run(H,"Live.send({t:'gift',room:LV.room,by:'x',gid:1})");await wait(250);
  ok('gifts ignored on a standard live',run(H,"LV.gifts")===0&&run(H,"S.wallet")===0);
+ // ---------- broadcast: one-way announcements, viewers cannot message, the count is still visible
+ run(H,"endLive()");await wait(300);run(V,"if(LV)lvClose()");run(G,"if(LV)lvClose()");await wait(100);
+ run(H,"liveSheet();LTYPE='std'");click(H,{ltype:'bc'});
+ ok('create sheet: Broadcast tab explains it is one-way',run(H,"LTYPE")==='bc');
+ set(H,'#lti','Promo time');set(H,'#lfc','user');click(H,{act:'lgotest2'});await wait(400);
+ ok('broadcast started (no payment, no checkout)',run(H,"!!LV&&LV.host&&LV.bc===true&&LV.gift===false&&CK2===null"));
+ ok('its title is marked with the broadcast icon so everybody can tell',run(H,"LV.title.startsWith('\\ud83d\\udce2')")===true);
+ const broom=run(H,"LV.room");await wait(250);
+ ok('viewers see it in the live list with that title',run(V,`!!LROOMS['${broom}']&&LROOMS['${broom}'].title.startsWith('\\ud83d\\udce2')`));
+ await run(V,`watchLive('${broom}')`);await wait(400);
+ ok('the viewer knows it is a broadcast',run(V,"LV.bc")===true);
+ ok('the host sees how many are watching',run(H,"LV.viewers.size")===1);
+ ok('the viewer sees the number of viewers too',run(V,"LV.n")===1);
+ const c0=run(H,"LV.chat.length");
+ run(V,`Live.send({t:'chat',room:'${broom}',by:'V',txt:'hello'})`);await wait(250);
+ ok('messages from viewers are ignored on a broadcast',run(H,"LV.chat.length")===c0);
+ run(V,"guestAsk('req')");await wait(250);
+ ok('requests to join the stage are ignored on a broadcast',run(H,"LV.reqs.length")===0&&run(H,"guestList().length")===0);
+ const src2=fs.readFileSync(process.env.APP_JS,'utf8');
+ ok('broadcast screen: no message box, no Guests or Join buttons, a clear label',src2.includes("LV.bc?'\\ud83d\\udce2 BROADCAST'")&&src2.includes("${LV.bc?'':`<button data-act='lvgp'")&&src2.includes("${LV.bc?'':`<button data-act='lvjoin'")&&src2.includes("${LV.bc?`<div class='mut' style='position:absolute;left:12px;right:12px;bottom:18px"));
  console.log('\n'+pass+' passed, '+fail+' failed');process.exit(fail?1:0);
 })().catch(e=>{console.log('TEST ERROR',e.stack);process.exit(1)});

@@ -55,6 +55,7 @@ class MockApi(http.server.BaseHTTPRequestHandler):
                 {"title": "evil", "url": "javascript:alert(1)"}, {"title": "no url"}]})
         vids = [{"id": "l1", "name": "Football_Edits_Tutorial(0).mp4", "stream_url": "https://cdn/l1.mp4", "thumbnail_url": "", "size_bytes": 1},
                 {"id": "s1", "name": "FM-S__comedy__Alice__prank time.mp4", "stream_url": "https://cdn/s1.mp4", "thumbnail_url": "", "size_bytes": 1},
+                {"id": "x1", "name": "<b>\"Hi\"</b>.mp4", "stream_url": "https://cdn/x1.mp4", "thumbnail_url": "https://cdn/t.jpg?a=1&b=2", "size_bytes": 1},
                 {"id": "f1", "name": "Local.mp4", "stream_url": "http://127.0.0.1:%d/files/a.mp4" % MockApi.port, "thumbnail_url": "", "size_bytes": 1}]
         self._send(200, {"videos": vids})
 
@@ -188,7 +189,7 @@ class T(Base):
     def test_7_listing_passthrough_ice_and_config_never_leak_the_key(self):
         st, j, _ = self.call("GET", "/api/videos?scope=public&limit=5")
         self.assertEqual(st, 200)
-        self.assertEqual(len(j["videos"]), 3)
+        self.assertEqual(len(j["videos"]), 4)
         st, j, _ = self.call("GET", "/live/ice")
         turn = [s for s in j["iceServers"] if "username" in s][0]
         self.assertEqual((turn["username"], turn["credential"]), ("u1", "c1"))      # hosted TURN provider credentials
@@ -260,8 +261,43 @@ class T(Base):
 
     def test_8f_status_page_explains_the_state_and_hides_the_key(self):
         st, j, raw = self.call("GET", "/api/status")
-        self.assertEqual((st, j["key_set"], j["videos"], j["returned"]), (200, True, "OK", 3))
+        self.assertEqual((st, j["key_set"], j["videos"], j["returned"]), (200, True, "OK", 4))
         self.assertNotIn(KEY.encode(), raw)
+
+    def raw(self, path, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("GET", path, headers=headers or {})
+        r = c.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+
+    def test_8g_app_opens_fast_gzip_etag_and_only_public_files(self):
+        import gzip
+        st, h, body = self.raw("/", {"Accept-Encoding": "gzip"})
+        self.assertEqual((st, h.get("content-encoding")), (200, "gzip"))
+        page = open(os.path.join(ROOT, "index.html"), "rb").read()
+        self.assertEqual(gzip.decompress(body), page)
+        self.assertLess(len(body), len(page) / 2)                                    # much smaller on a weak network
+        st, _, _ = self.raw("/", {"If-None-Match": h["etag"]})
+        self.assertEqual(st, 304)                                                     # unchanged: nothing is downloaded again
+        self.assertEqual(self.raw("/sw.js")[0], 200)
+        self.assertIn(b"pub-4250951725384981", self.raw("/app-ads.txt")[2])
+        self.assertEqual(self.raw("/config.js")[0], 200)
+        for hidden in ["/server.py", "/README.md", "/.env", "/data/views.json", "/tests/harness.js", "/firebase/firestore.rules", "/apk/config.apk.js", "/RAILWAY.md"]:
+            self.assertEqual(self.raw(hidden)[0], 404, hidden)
+
+    def test_8h_share_page_has_a_preview_for_that_video(self):
+        self.call("GET", "/api/videos?scope=public&limit=5")                         # the listing teaches the server the titles
+        st, h, body = self.raw("/v/l1")
+        page = body.decode()
+        self.assertEqual(st, 200)
+        self.assertIn('property="og:title" content="Football Edits Tutorial"', page)
+        self.assertIn("<title>Football Edits Tutorial · ZyvoPlay</title>", page)
+        self.assertIn('id="feed"', page.replace("'", '"'))                           # it is still the whole app
+        page = self.raw("/v/x1")[2].decode()
+        self.assertIn("&lt;b&gt;&quot;Hi&quot;&lt;/b&gt;", page)                       # titles are escaped, no injection
+        self.assertIn('og:image" content="https://cdn/t.jpg?a=1&amp;b=2"', page)
+        self.assertIn('content="Watch on ZyvoPlay"', self.raw("/v/unknown-id")[2].decode())   # unknown ids still open the app
+        self.assertEqual(self.raw("/v/bad%20key")[0], 404)
 
     def test_9_upload_rate_limit(self):
         codes = [self.prepare()[0] for _ in range(40)]
@@ -332,6 +368,22 @@ class TBadKey(Base):
         self.assertEqual((j["videos"], j["http"]), ("FAIL", 401))
         self.assertIn("refused the key", j["hint"])
         self.assertNotIn("WRONG-KEY", json.dumps(j))
+
+
+class TGz(Base):
+    @classmethod
+    def extra_env(cls):
+        return {"GZIP_MIN": "1"}
+
+    def test_json_answers_are_compressed_for_browsers_that_accept_it(self):
+        import gzip
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("GET", "/api/status", headers={"Accept-Encoding": "gzip"})
+        r = c.getresponse()
+        data = r.read()
+        self.assertEqual(r.getheader("Content-Encoding"), "gzip")
+        self.assertEqual(json.loads(gzip.decompress(data))["server"], "ok")
+        self.assertEqual(self.call("GET", "/api/status")[1]["server"], "ok")           # clients that do not ask still get plain JSON
 
 
 if __name__ == "__main__":

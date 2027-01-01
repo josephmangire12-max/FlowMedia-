@@ -49,6 +49,6 @@ const boot = (ls, cfg = {}) => makeCtx(cfg, async () => J({}, 404), { ls });
   ok('the box closes with the same button, clearing the search', (run(sh, "S.q='abc'"), run(sh, "head('x')").includes('aria-label="Search">') && run(sh, "head('x')").includes('<path')) && (run(sh, "S.sopen=0;S.q=''"), !run(sh, "head('x')").includes('class="hs"')));
   const bundle = run(sh, "S.media=[{id:1,title:'V',by:'a',type:'video',src:'https://cdn/v.mp4',v:1,d:1,g:0,cat:'general'}];PL={m:S.media[0],v:null,R:[240],t:0,q:'auto',bw:3000,dur:100};watchHTML(S.media[0])");
   ok('while watching, the video stays pinned at the top when you scroll the page below it', bundle.includes("id='stage' style='position:sticky;top:0;z-index:6;"));
-  ok('the app shell is cached for offline opening (service worker v2)', fs.readFileSync(__dirname + '/../sw.js', 'utf8').includes('zyvoplay-shell-v2'));
+  ok('the app shell is cached for offline opening (service worker v3)', fs.readFileSync(__dirname + '/../sw.js', 'utf8').includes('zyvoplay-shell-v3'));
   done();
 })().catch(e => { console.log('TEST ERROR', e.stack); process.exit(1) });

@@ -19,7 +19,7 @@ function makeCtx(cfg, fetchImpl, opts = {}) {
     URL: class { constructor(u) { const m = String(u).match(/^(https?:)\/\/([^/]+)/); if (!m) throw new Error('bad url'); this.protocol = m[1]; this.origin = m[0] } static createObjectURL() { return 'blob:x' } },
     AbortController: class { constructor() { this.signal = {} } abort() {} }, IntersectionObserver: function () { this.observe = () => {} }, location: { protocol: 'http:' },
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, console, Math, Date, JSON, Promise, Set, Object, Array, String, Number, Map, RegExp, Blob: function () {}, Image: function () {} };
-  ctx.globalThis = ctx; ctx._L = L; ctx._puts = puts; vm.createContext(ctx); vm.runInContext(SRC, ctx); return ctx;
+  ctx.globalThis = ctx; ctx._L = L; ctx._puts = puts; vm.createContext(ctx); vm.runInContext(SRC, ctx); if (!opts.paySoon) vm.runInContext('PAY_SOON=false', ctx); return ctx;
 }
 const run = (c, code) => vm.runInContext(code, c);
 const click = (c, ds) => { const t = { dataset: ds, remove() {}, closest: () => t, tagName: 'BUTTON', textContent: '', disabled: false, classList: { toggle() {}, contains: () => false } }; (c._L.click || []).forEach(f => f({ target: t, stopPropagation() {} })); return t };

@@ -58,13 +58,13 @@ class T(unittest.TestCase):
         r, man, _ = self.run_script(self.project("window.FLOW_CONFIG = {};"))
         self.assertIn("APPLICATION_ID", man)
 
-    def test_shipped_config_has_valid_admob_ids_and_stays_in_test_mode(self):
+    def test_shipped_config_has_valid_admob_ids_and_real_ads_on(self):
         cfg = open(os.path.join(APK, "config.apk.js")).read()
         app = re.search(r'androidAppId:\s*"(ca-app-pub-(\d{16})~\d{10})"', cfg)
         unit = re.search(r'androidInterstitial:\s*"ca-app-pub-(\d{16})/\d{10}"', cfg)
         self.assertTrue(app and unit)
         self.assertEqual(app.group(2), unit.group(1))                    # the app id and the ad unit belong to the same publisher
-        self.assertIn("testing: true", cfg)
+        self.assertIn("testing: false", cfg)
         self.assertIn('serverUrl: "https://web-production-57afa3b4.up.railway.app"', cfg)
         self.assertNotIn("YOUR-DOMAIN", cfg)
 

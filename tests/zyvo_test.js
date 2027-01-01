@@ -66,6 +66,6 @@ const MEDIA = "S.tab='home';S.media=[1,2,3].map(i=>({id:i,title:'Clip '+i,by:'Ch
   run(a, 'S.adl.max=20'); click(a, { act: 'adlm' }); ok('"Keep last" cycles 10 / 20 / 50', run(a, "S.adl.max") === 50);
   const off = mk(); run(off, MEDIA); run(off, 'S.downloads=[]'); run(off, "S.adl={on:false,wifi:true,max:20};learnLike(S.media[0])");
   ok('with auto-download off, likes download nothing', run(off, "S.downloads.length") === 0);
-  ok('the app shell is cached by a service worker so it opens offline', fs.existsSync(__dirname + '/../sw.js') && html.includes("serviceWorker.register('sw.js')"));
+  ok('the app shell is cached by a service worker so it opens offline', fs.existsSync(__dirname + '/../sw.js') && html.includes("serviceWorker.register('/sw.js')"));
   done();
 })().catch(e => { console.log('TEST ERROR', e.stack); process.exit(1) });

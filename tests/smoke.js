@@ -10,7 +10,7 @@ global.structuredClone=x=>JSON.parse(JSON.stringify(x));
 global.setTimeout=()=>0;global.setInterval=()=>0;global.IntersectionObserver=function(){this.observe=()=>{}};
 global.navigator={};global.URL={createObjectURL:()=>'blob:x'};
 try{
- eval(src+`;S.pref={done:true,ints:[],cats:{},auth:{},tags:{},seen:{},ts:Date.now()};
+ eval(src+`;PAY_SOON=false;S.pref={done:true,ints:[],cats:{},auth:{},tags:{},seen:{},ts:Date.now()};
  ;for(const t of ['home','dl','posts','me']){S.tab=t;const h=({home,dl,posts,me})[t]();if(!h||h.includes('undefined'))console.log('WARN',t,h.includes('undefined'))}
  S.sq='dar';S.sales=[{t:'x',b:'A',amt:1,fee:.01,net:.99,d:'1'}];for(const o of ['shorts','user','chat','msgs','list','prem','creator','upload','wallet']){S.pu='Safi Space';S.chat='Safi Space';S.dm['Safi Space']=[{m:1,t:'hi'}];S.creator=S.creator||{name:'Me',cat:'Music',price:1.99};S.up={type:'video',plan:'free'};S.ov=o;const h=overlay();if(!h||h.includes('undefined'))console.log('WARN overlay',o)}
  S.ov=null;
