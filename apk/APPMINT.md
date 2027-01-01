@@ -13,12 +13,8 @@ ZyvoPlay inatambua yenyewe daraja la `window.AppMintAds`. Kwa hiyo sheria za mat
 6. **Website URL** ya app: domain yako ya Railway.
 7. Hatua ya **Permissions**: washa kamera, maikrofoni na faili/media (kwa Live na kupakia video).
 
-## Kwanza tumia ID za jaribio za Google
-AppMint haina swichi ya "test mode". Kwa hiyo kwa build ya kwanza tumia ID za jaribio za Google (ni salama kubofya):
-- App ID: `ca-app-pub-3940256099942544~3347511713`
-- Interstitial: `ca-app-pub-3940256099942544/1033173712`
-
-Ukihakikisha matangazo yanaonekana kwa sheria zako, jenga tena ukiwa na ID zako halisi. **Usibofye matangazo yako halisi mwenyewe.**
+## Matangazo ya kweli
+Weka ID zako **halisi** kwenye AppMint (App ID `ca-app-pub-4250951725384981~7894642048`, Interstitial `ca-app-pub-4250951725384981/8824580338`). AppMint haina swichi ya "test mode", kwa hiyo matangazo yatakuwa ya kweli. **Usibofye matangazo yako mwenyewe.** Akaunti mpya inaweza kuonyesha matangazo machache hadi ikaguliwe.
 
 ## app-ads.txt
 Faili liko kwenye mradi (`app-ads.txt`) na seva inalitoa kwenye `https://DOMAIN-YAKO/app-ads.txt` baada ya redeploy:

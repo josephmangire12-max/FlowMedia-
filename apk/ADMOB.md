@@ -16,8 +16,8 @@ Google Mobile Ads SDK ipo kwa Android/iOS pekee. Kwa hiyo matangazo yanafanya ka
 2. **Ad units → Add ad unit → Interstitial** → nakili **Ad unit ID** (`ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ`).
 3. Weka kwenye `apk/config.apk.js` (kipengele `admob`): `androidAppId`, `androidInterstitial` (na `iosAppId`, `iosInterstitial` ukijenga iPhone).
 4. Jenga APK: `sh apk/make_apk.sh` (inasakinisha plugin, inaweka App ID kwenye AndroidManifest na `minSdkVersion 23` kupitia `add_permissions.py`).
-5. Sasa kuna **ID za jaribio za Google** na `testing: true`: zinaonyesha matangazo yenye maandishi **"Test Ad"** na ni salama kubofya. Jaribu APK kwanza hivi.
-6. **Kabla ya kutoa app:** weka ID zako halisi na `testing: false`. **Usibofye matangazo yako halisi mwenyewe**, Google inaweza kufunga akaunti.
+5. Faili linaweza sasa ID zako halisi na `testing: false`: **matangazo ni ya kweli**. **Usibofye matangazo yako mwenyewe**, Google inaweza kufunga akaunti. Ukitaka kujaribu kwa usalama, weka `testing: true` kwa muda.
+6. Akaunti au app mpya ya AdMob ("Requires review") inaweza kuonyesha matangazo machache au kutoonyesha kabisa hadi app ikaguliwe na iwe kwenye Play Store.
 
 ## Mipangilio (`admob` ndani ya config.apk.js)
 | Chaguo | Maana |

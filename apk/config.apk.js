@@ -15,10 +15,10 @@ window.FLOW_CONFIG = {
     measurementId: "G-XXF9DK0B13"
   },
   // AdMob (works only inside the Android/iOS app). Android ids below are YOUR AdMob ids (publisher 4250951725384981).
-  // testing:true shows clearly labelled "Test Ad" ads (safe to click). Set testing:false only when you release the app.
+  // testing:false = REAL ads. Never click your own real ads (AdMob can close the account).
   admob: {
     enabled: true,
-    testing: true,
+    testing: false,
     androidAppId: "ca-app-pub-4250951725384981~7894642048",
     androidInterstitial: "ca-app-pub-4250951725384981/8824580338",
     iosAppId: "ca-app-pub-3940256099942544~1458002511",
