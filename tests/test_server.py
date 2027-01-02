@@ -67,6 +67,12 @@ class MockApi(http.server.BaseHTTPRequestHandler):
         if self.path == "/ai/post-search":
             d = json.loads(body)
             return self._send(200, {"data": [{"name": "Echo: " + d["query"] + " x" + str(d["limit"]), "link": "https://web.example.com/p"}]})
+        if self.path == "/ai/p/script":
+            return self._send(200, {"result": {"script": "Scene 1: Hello"}})
+        if self.path == "/ai/p/image":
+            return self._send(200, {"data": {"image_url": "http://127.0.0.1:%d/files/a.mp4" % MockApi.port}})
+        if self.path == "/ai/p/video":
+            return self._send(200, {"status": "processing", "job_id": "x"})
         if self.path == "/api/public/v1/files":
             d = json.loads(body)
             if "refuse" in d["name"]:
@@ -384,6 +390,50 @@ class TGz(Base):
         self.assertEqual(r.getheader("Content-Encoding"), "gzip")
         self.assertEqual(json.loads(gzip.decompress(data))["server"], "ok")
         self.assertEqual(self.call("GET", "/api/status")[1]["server"], "ok")           # clients that do not ask still get plain JSON
+
+
+class TAIS(Base):
+    """AI Studio connector: two tools connected (script, image), one broken (video), the rest not connected."""
+    @classmethod
+    def extra_env(cls):
+        p = "http://127.0.0.1:%d/ai/p/" % MockApi.port
+        return {"FLOW_AI_SCRIPT_URL": p + "script", "FLOW_AI_IMAGE_URL": p + "image", "FLOW_AI_VIDEO_URL": p + "video", "FLOW_AI_COST_SCRIPT": "2", "AI_DAILY_MAX": "8", "RATE_AI": "50", "ALLOW_HTTP_DL": "1"}
+
+    def test_a_config_shows_what_is_connected_and_the_cost(self):
+        j = self.call("GET", "/api/ai/config")[1]["tools"]
+        self.assertEqual((j["script"]["connected"], j["script"]["cost"]), (True, 2))       # cost can be set with FLOW_AI_COST_SCRIPT
+        self.assertEqual((j["image"]["connected"], j["image"]["cost"]), (True, 3))
+        self.assertEqual((j["music"]["connected"], j["video"]["cost"]), (False, 20))
+
+    def test_b_text_result_and_key_is_sent_by_the_server(self):
+        st, j, raw = self.call("POST", "/api/ai/script", {"prompt": "a football ad"})
+        self.assertEqual((st, j["ok"], j["text"], j["cost"]), (200, True, "Scene 1: Hello", 2))
+        sent = [s for s in MockApi.seen if s[1] == "/ai/p/script"][-1]
+        self.assertEqual(sent[2].get("x-api-key"), KEY)
+        self.assertEqual(json.loads(sent[3]), {"tool": "script", "prompt": "a football ad"})
+        self.assertNotIn(KEY.encode(), raw)
+
+    def test_c_file_result_can_then_be_downloaded_through_the_server(self):
+        st, j, _ = self.call("POST", "/api/ai/image", {"prompt": "a mountain"})
+        self.assertEqual((st, j["ok"]), (200, True))
+        st, _, data = self.call("GET", "/api/dl?u=" + urllib.parse.quote(j["url"]))
+        self.assertEqual((st, data), (200, b"VIDEO-BYTES" * 1000))
+
+    def test_d_provider_without_a_result_is_a_clear_error(self):
+        st, j, _ = self.call("POST", "/api/ai/video", {"prompt": "x"})
+        self.assertEqual((st, j["ok"]), (502, False))
+        self.assertIn("no result", j["error"])
+
+    def test_e_not_connected_unknown_and_bad_input(self):
+        st, j, _ = self.call("POST", "/api/ai/music", {"prompt": "x"})
+        self.assertEqual((st, j["code"]), (501, "not_connected"))
+        self.assertEqual(self.call("POST", "/api/ai/nothing", {"prompt": "x"})[0], 404)
+        self.assertEqual(self.call("POST", "/api/ai/script", {"prompt": "x", "video_url": "javascript:alert(1)"})[0], 400)
+
+    def test_z_daily_limit_protects_the_provider_bill(self):
+        codes = [self.call("POST", "/api/ai/script", {"prompt": "x%d" % i})[0] for i in range(12)]
+        self.assertEqual(codes.count(200) + codes.count(429), 12)
+        self.assertIn(429, codes)
 
 
 if __name__ == "__main__":
