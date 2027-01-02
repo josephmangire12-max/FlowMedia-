@@ -38,6 +38,8 @@ Ads also work when the website is wrapped by the AppMint builder (Ad Control: De
 - **Live:** live stream (chat, guests) and broadcast (one-way, viewer count only).
 - **Payments:** shown as "Coming soon" (`paymentsOpen: true` in config.js turns them back on).
 
+- **Create a Short / Record / AI Studio:** camera recording, Video Editor, costs shown before every AI job, Send to Shorts (see RAILWAY.md, AI Studio).
+
 ## AI / web search
 The Hifadhi document I was given only describes uploading, so I could not find the AI endpoint. `server.py` has a connector that stays OFF until you set `FLOW_AI_SEARCH_URL` (GET with `?q=&limit=`, or POST with `FLOW_AI_SEARCH_METHOD=POST` and a `FLOW_AI_SEARCH_BODY` template). Results (videos from the API and links from the web) are shown under "AI results". Send me the endpoint's documentation and I will match it exactly.
 

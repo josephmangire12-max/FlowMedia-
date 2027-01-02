@@ -171,6 +171,49 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
 
 BLOCKED = re.compile(r"(^|/)\.|\.(py|pyc|md|yml|yaml|sh|bat|toml|txt|example)$|^/(data|tests|firebase|deploy|apk|__pycache__|tools)(/|$)", re.I)
 ALLOWED_EXT = re.compile(r"\.(js|css|png|jpe?g|gif|webp|svg|ico|webmanifest|json|woff2?)$", re.I)
+# AI Studio: each tool is a provider endpoint YOU choose (FLOW_AI_<TOOL>_URL). Nothing is connected until you set them.
+AI_TOOLS = ("script", "image", "video", "voice", "music", "captions", "removebg")
+AI_COST = {"script": 1, "image": 3, "video": 20, "voice": 2, "music": 5, "captions": 2, "removebg": 3}
+RATE_AI = int(os.environ.get("RATE_AI", "6"))
+AI_DAILY = int(os.environ.get("AI_DAILY_MAX", "20"))
+AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "120"))
+AIDAY = {}
+AI_URL_KEYS = ("url", "video_url", "image_url", "audio_url", "output_url", "result_url", "file_url", "download_url")
+AI_TEXT_KEYS = ("text", "script", "transcript", "captions", "content", "result", "output")
+
+
+def ai_url(tool):
+    return os.environ.get("FLOW_AI_%s_URL" % tool.upper(), "")
+
+
+def ai_cost(tool):
+    try:
+        return max(0, int(os.environ.get("FLOW_AI_COST_%s" % tool.upper(), AI_COST[tool])))
+    except ValueError:
+        return AI_COST[tool]
+
+
+def normalize_ai(d):
+    """Finds the result whatever shape the provider answers with: a file link and/or text."""
+    out, stack, n = {}, [d], 0
+    while stack and n < 200:
+        x = stack.pop(0)
+        n += 1
+        if isinstance(x, dict):
+            for k in AI_URL_KEYS:
+                v = x.get(k)
+                if "url" not in out and isinstance(v, str) and v.lower().startswith(("http://", "https://")):
+                    out["url"] = v
+            for k in AI_TEXT_KEYS:
+                v = x.get(k)
+                if "text" not in out and isinstance(v, str) and v.strip():
+                    out["text"] = v.strip()[:6000]
+            stack.extend(v for v in x.values() if isinstance(v, (dict, list)))
+        elif isinstance(x, list):
+            stack.extend(v for v in x[:20] if isinstance(v, (dict, list)))
+    return out
+
+
 UPLOADS = {}  # relay token -> {url, headers, mime, exp}   (only URLs that the API itself handed out)
 CACHE = {}  # query -> (timestamp, body)
 HITS = {}  # (ip, bucket) -> [timestamps]
@@ -531,6 +574,50 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         views_flush()
         self.send_json(200, {"counted": fresh, "views": total})
 
+    def ai_config(self):
+        self.send_json(200, {"tools": {t: {"connected": bool(ai_url(t)), "cost": ai_cost(t)} for t in AI_TOOLS}})
+
+    def ai_run(self, tool):
+        if tool not in AI_TOOLS:
+            return self.send_json(404, {"ok": False, "error": "unknown tool"})
+        if not ai_url(tool):
+            return self.send_json(501, {"ok": False, "code": "not_connected", "error": "This AI tool is not connected to a provider yet."})
+        ip = self.ip()
+        if limited(ip, "ai", RATE_AI):
+            return self.send_json(429, {"ok": False, "error": "Too many AI jobs, wait a moment."})
+        day = (ip, time.strftime("%Y%m%d"))
+        if AIDAY.get(day, 0) >= AI_DAILY:
+            return self.send_json(429, {"ok": False, "error": "Daily AI limit reached. Try again tomorrow."})
+        try:
+            b = read_json(self)
+        except Exception as e:
+            return self.send_json(400, {"ok": False, "error": str(e)})
+        prompt, vurl = str(b.get("prompt", ""))[:600], str(b.get("video_url", ""))[:500]
+        if vurl and not vurl.lower().startswith(("http://", "https://")):
+            return self.send_json(400, {"ok": False, "error": "video_url must be a web link"})
+        if len(AIDAY) > 5000:
+            AIDAY.clear()
+        AIDAY[day] = AIDAY.get(day, 0) + 1
+        payload = {"tool": tool, "prompt": prompt}
+        if vurl:
+            payload["video_url"] = vurl
+        req = urllib.request.Request(ai_url(tool), data=json.dumps(payload).encode(), method="POST", headers={"Content-Type": "application/json", "x-api-key": API_KEY, "Accept": "application/json", "User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as r:
+                d = json.loads(r.read(2000000))
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {"ok": False, "error": "The AI provider answered HTTP %d" % e.code})
+        except Exception:
+            return self.send_json(502, {"ok": False, "error": "The AI provider is not reachable right now"})
+        out = normalize_ai(d)
+        if not out:
+            return self.send_json(502, {"ok": False, "error": "The AI provider returned no result (it may work asynchronously, which is not supported yet)"})
+        if out.get("url"):
+            if len(KNOWN_HOSTS) > 300:
+                KNOWN_HOSTS.clear()
+            KNOWN_HOSTS.add(urllib.parse.urlsplit(out["url"]).netloc.lower())
+        self.send_json(200, {"ok": True, "cost": ai_cost(tool), **out})
+
     def views_get(self, query):
         keys = [k for k in urllib.parse.parse_qs(query).get("keys", [""])[0].split(",") if KEY_RE.match(k)][:300]
         self.send_json(200, {"views": {k: VIEWS[k] for k in keys if k in VIEWS}})
@@ -542,6 +629,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.up_chunk(mc.group(2), self.path.partition("?")[2]) if mc.group(1) == "chunk" else self.up_finish(mc.group(2))
         if p0 == "/api/view":
             return self.view_post()
+        ma = re.match(r"^/api/ai/(\w+)$", p0)
+        if ma:
+            return self.ai_run(ma.group(1))
         if p0 == "/api/upload/prepare":
             return self.up_prepare()
         if p0 == "/api/upload/complete":
@@ -579,6 +669,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.status()
         if u.path == "/api/dl":
             return self.dl(u.query)
+        if u.path == "/api/ai/config":
+            return self.ai_config()
         if u.path == "/api/views":
             return self.views_get(u.query)
         if u.path == "/api/search":

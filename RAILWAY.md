@@ -98,3 +98,12 @@ Fungua `https://DOMAIN-YAKO/api/status` kwenye kivinjari. Unaonyesha kama ufungu
 - **Malipo:** yameandikwa "Coming soon". Ukiyafungua baadaye weka `paymentsOpen: true` kwenye `config.js`.
 - **Live:** "Live stream" (chat na wageni jukwaani) na "Broadcast" (upande mmoja: kutuma matangazo, watazamaji hawawezi kukutumia ujumbe, idadi yao inaonekana).
 - Faili za siri za mradi (`server.py`, `.env`, `data/`, n.k.) sasa zimefichwa kwenye seva.
+
+## AI Studio (Record, Editor, Send to Shorts)
+- **Kinachofanya kazi sasa, bila mtoa huduma wa AI:** kurekodi kwa kamera (1080p/720p, Beauty, Filter, Timer, Flash, picha), Video Editor (kukata, effects, subtitles, muziki), Add Effects, Compress, na **Send to Shorts**. Video zote zinahifadhiwa kwenye simu (My files). Kuhifadhi video iliyohaririwa kunarekodi upya kwa wakati halisi, kwa hiyo video ya sekunde 30 inachukua takriban sekunde 30.
+- **Zana zinazohitaji mtoa huduma wa AI** (AI Script, Image, Video, Voice, Music, Auto Captions, Remove BG): **hakuna aliyeunganishwa bado.** Zinaonyesha gharama na hali "off" hadi uweke anwani ya mtoa huduma kwenye Railway > Variables:
+  `FLOW_AI_SCRIPT_URL`, `FLOW_AI_IMAGE_URL`, `FLOW_AI_VIDEO_URL`, `FLOW_AI_VOICE_URL`, `FLOW_AI_MUSIC_URL`, `FLOW_AI_CAPTIONS_URL`, `FLOW_AI_REMOVEBG_URL`.
+  Seva inatuma `POST` ya JSON `{ "tool": "...", "prompt": "...", "video_url": "..." }` pamoja na kichwa `x-api-key`, na inakubali jibu lolote la JSON lenye kiungo cha faili (`url`, `video_url`, `image_url`, `audio_url`...) na/au maandishi (`text`, `script`, `transcript`...). Watoa huduma wanaojibu baadaye (asynchronous, `job_id`) bado hawaungwi mkono.
+- **Gharama:** `FLOW_AI_COST_<TOOL>` (mfano `FLOW_AI_COST_VIDEO=30`). Chaguo-msingi: Script 1, Image 3, Video 20, Voice 2, Music 5, Captions 2, Remove BG 3.
+- **Ulinzi wa bili yako:** `RATE_AI` (kwa dakika, 6), `AI_DAILY_MAX` (kwa siku kwa kila mtumiaji, 20), `AI_TIMEOUT` (sekunde, 120).
+- **Credits ni za kuonyesha tu kwenye simu** hadi akaunti na malipo viwe tayari (mtu anaweza kuzibadilisha). Kinachokulinda kweli ni ukomo wa kila siku wa seva.
